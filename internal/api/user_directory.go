@@ -59,7 +59,7 @@ func (s *Server) handleUserDirectorySearch(w http.ResponseWriter, r *http.Reques
 	}
 
 	limit := body.Limit
-	if limit == 0 {
+	if limit <= 0 {
 		limit = 10
 	}
 
@@ -71,10 +71,15 @@ func (s *Server) handleUserDirectorySearch(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
-		limit = min(parsed, 50)
+		limit = parsed
 	}
 
-	users, err := s.auth.SearchUsers(r.Context(), term, limit)
+	limit = min(limit, 50)
+
+	// Две строки сверх limit: одна может оказаться самим пользователем (его в
+	// выдаче нет), вторая показывает, что результатов больше limit. Раньше
+	// limited считался после выкидывания себя и мог быть неверным.
+	users, err := s.auth.SearchUsers(r.Context(), term, limit+2)
 	if err != nil {
 		s.writeAuthError(w, err)
 
@@ -96,5 +101,10 @@ func (s *Server) handleUserDirectorySearch(w http.ResponseWriter, r *http.Reques
 		})
 	}
 
-	writeJSON(w, http.StatusOK, userDirectoryResponse{Results: results, Limited: len(results) >= limit})
+	limited := len(results) > limit
+	if limited {
+		results = results[:limit]
+	}
+
+	writeJSON(w, http.StatusOK, userDirectoryResponse{Results: results, Limited: limited})
 }

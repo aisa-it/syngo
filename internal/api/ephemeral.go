@@ -99,8 +99,9 @@ func (s *Server) handleTyping(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Event с пустым id вернёт ErrNotFound после проверки членства — значит, пользователь
-	// в комнате; ErrForbidden означает «не участник».
-	if _, err := s.rooms.Event(r.Context(), userID, roomID, ""); isForbidden(err) {
+	// в комнате; ErrForbidden означает «не участник». Любая другая ошибка (сбой БД
+	// при проверке членства) - тоже отказ: раньше typing ставился и без проверки.
+	if _, err := s.rooms.Event(r.Context(), userID, roomID, ""); err != nil && !errors.Is(err, core.ErrNotFound) {
 		s.writeRoomError(w, err)
 
 		return
@@ -261,9 +262,4 @@ func (s *Server) registerEphemeralRoutes(r chi.Router) {
 		r.Post("/rooms/{roomId}/receipt/{receiptType}/{eventId}", s.handleReceipt)
 		r.Post("/rooms/{roomId}/read_markers", s.handleReadMarkers)
 	})
-}
-
-// isForbidden сообщает, что ошибка — отказ по правам.
-func isForbidden(err error) bool {
-	return errors.Is(err, core.ErrForbidden)
 }

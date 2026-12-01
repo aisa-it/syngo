@@ -825,6 +825,29 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 
 	delete(extra, "third_party_signed")
 
+	// join_authorised_via_users_server выбирает сервер: из тела клиента поле
+	// давало войти в restricted-комнату любому, кто назовет модератора, без
+	// проверки allow-списка.
+	delete(extra, "join_authorised_via_users_server")
+
+	if s.db != nil {
+		authoriser, merr := s.localRestrictedJoinAuthoriser(r.Context(), roomParam, session.UserID)
+		if merr != nil {
+			merr.write(w)
+
+			return
+		}
+
+		if authoriser != "" {
+			raw, _ := json.Marshal(authoriser)
+			if extra == nil {
+				extra = map[string]json.RawMessage{}
+			}
+
+			extra["join_authorised_via_users_server"] = raw
+		}
+	}
+
 	roomID, err := s.rooms.JoinWithContent(r.Context(), session.UserID, roomParam, extra)
 	if err != nil {
 		s.writeRoomError(w, err)

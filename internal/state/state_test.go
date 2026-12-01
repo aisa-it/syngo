@@ -28,7 +28,7 @@ func roomState(joinRule string) []state.Event {
 		},
 		{
 			ID: "$alice", Type: "m.room.member", StateKey: ptr(rAlice), Sender: rAlice,
-			Content: []byte(`{"membership":"join"}`), Auth: []string{"$create"}, OriginTS: 2,
+			Content: []byte(`{"membership":"join"}`), Auth: []string{"$create"}, Prev: []string{"$create"}, OriginTS: 2,
 		},
 		{
 			ID: "$pl", Type: "m.room.power_levels", StateKey: ptr(""), Sender: rAlice,

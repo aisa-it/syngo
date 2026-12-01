@@ -831,10 +831,17 @@ func (s *RoomService) InviteRemote(ctx context.Context, userID, roomID, target s
 	return s.appendMembershipVia(ctx, roomID, userID, target, "invite", nil, deliver)
 }
 
-// Leave — выход пользователя из комнаты.
+// Leave — выход пользователя из комнаты, отказ от приглашения или отзыв
+// knock: auth rules разрешают свой leave из join, invite и knock.
 func (s *RoomService) Leave(ctx context.Context, userID, roomID string) (string, error) {
 	membership, err := s.store.Membership(ctx, roomID, userID)
-	if err != nil || (membership != "join" && membership != "invite") {
+	if err != nil {
+		return "", ErrForbidden
+	}
+
+	switch membership {
+	case "join", "invite", "knock":
+	default:
 		return "", ErrForbidden
 	}
 

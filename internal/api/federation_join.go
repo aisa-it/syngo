@@ -522,17 +522,9 @@ func (s *Server) checkAuthRules(ctx context.Context, pdu store.FedPDU) error {
 		return err
 	}
 
-	// restricted join: членство вступающего в allow-комнатах знает только БД,
-	// поэтому подтягиваем его здесь одним запросом.
-	if len(state.JoinRulesAllow) > 0 && state.Members[pdu.Sender] != "join" {
-		memberships, mErr := store.NewSyncStore(s.db).RoomMembershipsFor(ctx, pdu.Sender, state.JoinRulesAllow)
-		if mErr != nil {
-			return mErr
-		}
-
-		state.AllowMemberships = memberships
-	}
-
+	// Членство вступающего в allow-комнатах restricted join auth rules не
+	// проверяют: его проверяет авторизующий сервер (signRestrictedJoin для
+	// нашего участника).
 	return auth.Check(event, state)
 }
 

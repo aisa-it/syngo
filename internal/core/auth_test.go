@@ -84,13 +84,26 @@ func (f *fakeStore) CreateUser(_ context.Context, user core.User) (core.User, er
 	return user, nil
 }
 
+// UserByLocalpart - как store.AuthStore: без учета регистра, при нескольких
+// вариантах - только точное совпадение.
 func (f *fakeStore) UserByLocalpart(_ context.Context, localpart string) (core.User, error) {
-	user, ok := f.users[localpart]
-	if !ok {
+	if user, ok := f.users[localpart]; ok {
+		return user, nil
+	}
+
+	var matches []core.User
+
+	for key, user := range f.users {
+		if strings.EqualFold(key, localpart) {
+			matches = append(matches, user)
+		}
+	}
+
+	if len(matches) != 1 {
 		return core.User{}, fmt.Errorf("user %s: %w", localpart, core.ErrNotFound)
 	}
 
-	return user, nil
+	return matches[0], nil
 }
 
 func (f *fakeStore) UserByID(_ context.Context, userID string) (core.User, error) {
@@ -745,5 +758,59 @@ func TestAuthUserLookup(t *testing.T) {
 		if _, err := svc.UserByLogin(ctx, login); !errors.Is(err, core.ErrNotFound) {
 			t.Fatalf("UserByLogin(%q): %v, ожидали ErrNotFound", login, err)
 		}
+	}
+}
+
+// TestVerifyCredentialsCaseVariants — логины, различающиеся регистром (база из
+// Synapse): пароль проверяется у точного совпадения, а не у варианта в нижнем
+// регистре. Раньше @Alice проверялся паролем @alice.
+func TestVerifyCredentialsCaseVariants(t *testing.T) {
+	t.Parallel()
+
+	store := newFakeStore()
+	auth := core.NewAuth(store, rehashHasher{}, &fakeTokens{}, core.AuthOptions{ServerName: "test.local"})
+
+	for _, user := range []core.User{
+		{UserID: "@Alice:test.local", Localpart: "Alice", PasswordHash: "argon:upper-pass", IsAdmin: true},
+		{UserID: "@alice:test.local", Localpart: "alice", PasswordHash: "argon:lower-pass"},
+	} {
+		if _, err := store.CreateUser(context.Background(), user); err != nil {
+			t.Fatalf("create %s: %v", user.UserID, err)
+		}
+	}
+
+	if _, err := auth.VerifyCredentials(context.Background(), "@Alice:test.local", "lower-pass"); !errors.Is(err, core.ErrInvalidCredentials) {
+		t.Fatalf("@Alice принят с паролем @alice: %v", err)
+	}
+
+	verified, err := auth.VerifyCredentials(context.Background(), "@Alice:test.local", "upper-pass")
+	if err != nil || verified.UserID != "@Alice:test.local" {
+		t.Fatalf("@Alice со своим паролем: %q, %v", verified.UserID, err)
+	}
+
+	verified, err = auth.VerifyCredentials(context.Background(), "alice", "lower-pass")
+	if err != nil || verified.UserID != "@alice:test.local" {
+		t.Fatalf("alice со своим паролем: %q, %v", verified.UserID, err)
+	}
+}
+
+// TestRegisterPasswordLengthInRunes — минимальная длина пароля при регистрации
+// считается в символах, как при смене пароля.
+func TestRegisterPasswordLengthInRunes(t *testing.T) {
+	t.Parallel()
+
+	svc, _ := newAuth(t, core.AuthOptions{MinPasswordLength: 8})
+
+	// «пароль» - 6 символов, 12 байт.
+	if _, err := svc.Register(context.Background(), core.RegisterRequest{
+		Localpart: "ivan", Password: "пароль",
+	}); !errors.Is(err, core.ErrWeakPassword) {
+		t.Fatalf("короткий кириллический пароль принят: %v", err)
+	}
+
+	if _, err := svc.Register(context.Background(), core.RegisterRequest{
+		Localpart: "ivan", Password: "парольпа",
+	}); err != nil {
+		t.Fatalf("кириллический пароль из 8 символов отклонен: %v", err)
 	}
 }

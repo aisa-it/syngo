@@ -56,13 +56,27 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 
 	// 2) Проверяем пароль без выдачи пользовательского токена (ADR-0008 п.2):
 	// VerifyCredentials не создаёт сессию, поэтому окна Login→Logout больше нет.
-	if _, err := s.auth.VerifyCredentials(r.Context(), req.Username, req.Password); err != nil {
+	verified, err := s.auth.VerifyCredentials(r.Context(), req.Username, req.Password)
+	if err != nil {
 		if !errors.Is(err, core.ErrInvalidCredentials) || !s.recordLoginFailure(w, r, accountKey) {
 			s.writeAuthError(w, err)
 		}
 
 		return
 	}
+
+	// Роль и токен - только у той учетки, чей пароль проверен. Логины, которые
+	// различаются регистром (база из Synapse), иначе давали admin-токен @Alice по
+	// паролю @alice.
+	if verified.UserID != user.UserID {
+		if !s.recordLoginFailure(w, r, accountKey) {
+			s.writeAuthError(w, core.ErrInvalidCredentials)
+		}
+
+		return
+	}
+
+	user = verified
 
 	// Роль проверяется после пароля и с тем же ответом: раньше «Not an admin» без
 	// пароля позволял перечислять пользователей и роли.
