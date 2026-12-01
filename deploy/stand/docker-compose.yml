@@ -124,3 +124,9 @@ volumes:
 networks:
   stand:
     driver: bridge
+    # Подсеть задана здесь, а не только в docker-compose.synapse.yml: сеть
+    # создает bootstrap.sh без оверлея, а фиксированный ipv4_address syngod-a в
+    # interop-режиме Docker принимает только в сети с заданной подсетью.
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

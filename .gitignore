@@ -31,6 +31,11 @@ __pycache__/
 /deploy/stand/.env
 /deploy/stand/.stand-state.env
 /deploy/stand/keys/*.key
+# interop-прогон: токены Synapse, сертификаты и ключи TLS, комнаты и выгрузки сверок
+/deploy/stand/.interop-state.env
+/deploy/stand/.interop-room*
+/deploy/stand/certs/
+/deploy/stand/interop-state.json
 
 # нагрузочный стенд и отчеты прогонов: секреты, токены, медиа, логи
 /var/loadstand/
