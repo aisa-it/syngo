@@ -41,22 +41,33 @@ func TestApplyRemoteJoinResolvesState(t *testing.T) {
 		t.Fatalf("room: %v", err)
 	}
 
+	// join создателя - первое событие после create (единственное prev_event -
+	// create): только так он входит без приглашения.
 	seed := []struct {
 		id, typ, sender, stateKey, content string
 		depth                              int
+		prev                               []string
 	}{
-		{"$create:remote.test", "m.room.create", "@alice:remote.test", "", `{"creator":"@alice:remote.test"}`, 1},
-		{"$pl:remote.test", "m.room.power_levels", "@alice:remote.test", "", `{"users":{"@alice:remote.test":100}}`, 2},
-		{"$alice:remote.test", "m.room.member", "@alice:remote.test", "@alice:remote.test", `{"membership":"join"}`, 3},
-		{"$topic-local:remote.test", "m.room.topic", "@alice:remote.test", "", `{"topic":"local"}`, 4},
+		{"$create:remote.test", "m.room.create", "@alice:remote.test", "", `{"creator":"@alice:remote.test"}`, 1, nil},
+		{"$pl:remote.test", "m.room.power_levels", "@alice:remote.test", "", `{"users":{"@alice:remote.test":100}}`, 2, nil},
+		{
+			"$alice:remote.test", "m.room.member", "@alice:remote.test", "@alice:remote.test", `{"membership":"join"}`, 3,
+			[]string{"$create:remote.test"},
+		},
+		{"$topic-local:remote.test", "m.room.topic", "@alice:remote.test", "", `{"topic":"local"}`, 4, nil},
 	}
 
 	for _, ev := range seed {
+		prev := ev.prev
+		if prev == nil {
+			prev = []string{}
+		}
+
 		if _, err := db.Pool().Exec(ctx, `
 			INSERT INTO events (event_id, room_id, type, sender, state_key, content, prev_events, auth_events,
 			                    depth, origin_server_ts, origin, stream_ordering)
-			VALUES ($1,$2,$3,$4,$5,$6,'{}','{}',$7,$7,'remote.test',$7)`,
-			ev.id, roomID, ev.typ, ev.sender, ev.stateKey, ev.content, ev.depth); err != nil {
+			VALUES ($1,$2,$3,$4,$5,$6,$8,'{}',$7,$7,'remote.test',$7)`,
+			ev.id, roomID, ev.typ, ev.sender, ev.stateKey, ev.content, ev.depth, prev); err != nil {
 			t.Fatalf("seed %s: %v", ev.id, err)
 		}
 
