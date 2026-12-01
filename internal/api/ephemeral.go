@@ -263,8 +263,3 @@ func (s *Server) registerEphemeralRoutes(r chi.Router) {
 		r.Post("/rooms/{roomId}/read_markers", s.handleReadMarkers)
 	})
 }
-
-// isForbidden сообщает, что ошибка — отказ по правам.
-func isForbidden(err error) bool {
-	return errors.Is(err, core.ErrForbidden)
-}
