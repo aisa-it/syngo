@@ -9,10 +9,6 @@ same Synapse baseline. See "Versions and compatibility" in the README.
 
 Patch release on the Synapse 1.165 baseline.
 
-- Changed the project license from MPL-2.0 to `AGPL-3.0-or-later`.
-- Added Synapse copyright and derivation notices for the ported state resolution code and tests.
-- Added the public `/_syngo/v1/source` license/source offer; the federation version endpoint
-  reports the same fields. Container images include `LICENSE` and `NOTICE` in `/licenses`.
 - Event auth rules now match the spec and Synapse. A power_levels event can no longer change
   or remove values above the sender's level. Ban, kick and unban require the sender to be
   joined, and unban also needs the kick level. A user can leave only from invite, join or
@@ -46,3 +42,7 @@ First versioned release. Compatible with Synapse 1.165.
   receipts, rooms and events, media; clients keep working with their old Synapse tokens
   (sync and pagination tokens are accepted after the switch).
 - Load-tested against Synapse 1.165 on the same hardware (`docs/load-report-2026-11-22.md`).
+- Changed the project license from MPL-2.0 to `AGPL-3.0-or-later`.
+- Added Synapse copyright and derivation notices for the ported state resolution code and tests.
+- Added the public `/_syngo/v1/source` license/source offer; the federation version endpoint
+  reports the same fields. Container images include `LICENSE` and `NOTICE` in `/licenses`.
