@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/aisa-it/syngo/internal/core"
+	"github.com/aisa-it/syngo/internal/federation/auth"
 )
 
 // RoomStore — реализация core.RoomStore поверх PostgreSQL.
@@ -764,41 +765,31 @@ func (s *RoomStore) AuthStateEvents(ctx context.Context, roomID string, members 
 // create, power_levels, member отправителя и (для m.room.member) участника, плюс
 // join_rules. Набор соответствует auth_types_for_event в Synapse для наших типов:
 // id считается по каноническому JSON с auth_events, поэтому они нужны до хеширования.
-func (s *RoomStore) AuthEventIDs(
-	ctx context.Context, roomID, sender, eventType string, stateKey *string,
-) ([]string, error) {
-	types := [][2]string{
-		{"m.room.create", ""},
-		{"m.room.power_levels", ""},
-		{"m.room.member", sender},
-	}
-
-	if eventType == "m.room.member" {
-		if stateKey == nil || *stateKey == "" {
-			return nil, fmt.Errorf("store: auth events: member without state_key")
-		}
-
-		types = append(types, [2]string{"m.room.member", *stateKey}, [2]string{"m.room.join_rules", ""})
-	}
-
+func (s *RoomStore) AuthEventIDs(ctx context.Context, roomID string, keys []auth.StateKey) ([]string, error) {
 	const query = `
 		SELECT event_id FROM room_state
 		WHERE room_id = $1 AND type = $2 AND state_key = $3`
 
-	out := make([]string, 0, len(types))
+	out := make([]string, 0, len(keys))
+	seen := make(map[string]struct{}, len(keys))
 
-	for _, pair := range types {
+	for _, key := range keys {
 		var eventID string
 
-		err := s.db.pool.QueryRow(ctx, query, roomID, pair[0], pair[1]).Scan(&eventID)
+		err := s.db.pool.QueryRow(ctx, query, roomID, key.Type, key.StateKey).Scan(&eventID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue // состояния ещё нет (genesis) — не ошибка
 			}
 
-			return nil, fmt.Errorf("store: auth events %s/%s: %w", pair[0], pair[1], err)
+			return nil, fmt.Errorf("store: auth events %s/%s: %w", key.Type, key.StateKey, err)
 		}
 
+		if _, dup := seen[eventID]; dup {
+			continue
+		}
+
+		seen[eventID] = struct{}{}
 		out = append(out, eventID)
 	}
 

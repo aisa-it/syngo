@@ -5,6 +5,27 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.2 - 2026-12-01
+
+Patch release on the Synapse 1.165 baseline: federation fix for membership events.
+
+- Synapse rejected the membership changes syngo sent: a user leaving a room, bans, kicks,
+  unbans and joins of a user who already had a membership, such as accepting an invite. Their
+  `auth_events` listed `m.room.join_rules` for every membership and the sender's own
+  membership twice (spec rules 2.a and 2.b). Users who left stayed joined on Synapse
+  servers, and bans did not apply there. syngo now selects `auth_events` with the spec
+  algorithm.
+- Incoming events whose `auth_events` hold entries outside that algorithm are rejected, as
+  Synapse does. Events from syngo v1.165.1 and earlier with this defect are now rejected by
+  syngo too.
+- Interop stand: a new scenario checks membership changes sent by syngo while Synapse stays
+  in the room. State comparison retries until the states converge, instead of fixed sleeps.
+  It fails when Synapse is expected in the room but has no state, so a failed rejoin no
+  longer passes the following checks unnoticed. Each step of a scenario now counts, not
+  only the last one. Rejoin passes `server_name`. The stand also starts on a fresh machine:
+  the network has its subnet from the start, and key generation in a container has write
+  access.
+
 ## v1.165.1 - 2026-12-01
 
 Patch release on the Synapse 1.165 baseline.

@@ -88,7 +88,8 @@ for k in a b; do
 		rm -rf "keys/$k.key"
 	fi
 
-	if [[ ! -f keys/$k.key ]]; then
+	# Пустой файл - заглушка от прерванного запуска: ключ генерируется заново.
+	if [[ ! -s keys/$k.key ]]; then
 		log "генерирую ключ сервера $k"
 		if command -v go >/dev/null 2>&1; then
 			# bootstrap работает из deploy/stand — go run запускаем из корня репозитория.
@@ -96,7 +97,9 @@ for k in a b; do
 		else
 			touch "keys/$k.key"
 			compose build syngod-$k >/dev/null
-			compose run --rm --no-deps -T \
+			# Под uid хоста: пользователь образа (10001) не может писать в
+			# смонтированный каталог ключей хоста.
+			compose run --rm --no-deps -T --user "$(id -u):$(id -g)" \
 				-v "$PWD/keys:/keys" --entrypoint /usr/local/bin/syngo-keygen syngod-$k \
 				-version a_1 -out "/keys/$k.key" >/dev/null
 		fi

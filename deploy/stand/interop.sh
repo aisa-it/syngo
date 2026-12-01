@@ -106,6 +106,18 @@ chmod 644 certs/a.test.key
 
 
 log "поднимаю Synapse $SYNAPSE_URL"
+
+# Сеть, созданная прежним bootstrap без подсети 172.30.0.0/24, не принимает
+# фиксированный ipv4_address syngod-a («user specified IP address is supported
+# only when connecting to networks with user configured subnets»). Docker не
+# меняет конфиг существующей сети, поэтому пересоздаем ее (тома остаются).
+STAND_SUBNET=$(docker network inspect syngo-stand_stand \
+	--format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null || true)
+if [[ -n $STAND_SUBNET && $STAND_SUBNET != 172.30.0.0/24 ]]; then
+	log "сеть стенда без подсети 172.30.0.0/24 ($STAND_SUBNET): пересоздаю"
+	compose down >/dev/null
+fi
+
 DB_STARTED=$(docker compose ps -q postgres || true)
 [[ -n $DB_STARTED ]] || compose up -d postgres
 sleep 2
@@ -177,24 +189,99 @@ SYN_BOB_TOKEN=$(register_synapse bob "$BOB_PASSWORD" false)
 
 log "admin Synapse: ${ADMIN_TOKEN:0:6}..., bob: ${SYN_BOB_TOKEN:0:6}..."
 
+# Второй локальный пользователь a.test: его вход, кик, повторный вход и выход -
+# события членства, которые шлет наш сервер, пока Synapse остается в комнате.
+register_a() { # register_a <username> <password>
+	local body session
+	body=$(curl -sSk --max-time 15 -X POST "$A_URL/_matrix/client/v3/register" \
+		-H 'Content-Type: application/json' -d "{\"username\":\"$1\",\"password\":\"$2\"}")
+	if printf '%s' "$body" | grep -q '"session"'; then
+		session=$(printf '%s' "$body" | json_field session)
+		body=$(curl -sSk --max-time 15 -X POST "$A_URL/_matrix/client/v3/register" \
+			-H 'Content-Type: application/json' \
+			-d "{\"username\":\"$1\",\"password\":\"$2\",\"auth\":{\"type\":\"m.login.dummy\",\"session\":\"$session\"}}")
+	fi
+	if printf '%s' "$body" | grep -q '"access_token"'; then
+		printf '%s' "$body" | json_field access_token
+		return 0
+	fi
+	curl -sSk --max-time 15 -X POST "$A_URL/_matrix/client/v3/login" \
+		-H 'Content-Type: application/json' \
+		-d "{\"type\":\"m.login.password\",\"identifier\":{\"type\":\"m.id.user\",\"user\":\"$1\"},\"password\":\"$2\"}" |
+		json_field access_token
+}
+
+CAROL_TOKEN=$(register_a carol "${CAROL_PASSWORD:-stand-carol-password}")
+[[ -n $CAROL_TOKEN ]] || fail "не удалось получить токен carol@a.test"
+
 umask 077
 cat > "$INTEROP_STATE" <<STATE
 SYNAPSE_URL=$SYNAPSE_URL
 ADMIN_TOKEN=$ADMIN_TOKEN
 SYN_BOB_TOKEN=$SYN_BOB_TOKEN
+CAROL_TOKEN=$CAROL_TOKEN
 STATE
 chmod 600 "$INTEROP_STATE"
 
 # 3. Сравнение состояния: наш room_state (БД) против admin API Synapse.
-compare() { # compare <room_id> <label>
-	local room=$1 label=$2
+#
+# Сверка повторяется до совпадения (-wait): очередь федерации доставляет
+# события с задержкой, и фиксированные sleep в сценариях ловили состояние до
+# доставки. По умолчанию Synapse обязан быть в комнате (-require-peer): иначе
+# пустое состояние у него «совпадало», и проверки после неудачного повторного
+# входа Synapse проходили впустую. Режим left - Synapse законно вышел.
+compare() { # compare <room_id> <label> [left]
+	local room=$1 label=$2 mode=${3:-}
+	local peer=(-require-peer)
+	[[ $mode == left ]] && peer=()
 	log "сверка состояния: $label ($room)"
 	compose --profile tools run --rm --no-deps -T --build \
 		--entrypoint /usr/local/bin/syngo-interop interop \
 		-dsn "postgres://syngo:${POSTGRES_PASSWORD:-syngo}@postgres:5432/syngo_a?sslmode=disable" \
 		-room "$room" -synapse "${SYNAPSE_INTERNAL_URL:-$SYNAPSE_URL}" -token "$ADMIN_TOKEN" \
-		-timeout 90s \
+		-timeout 90s -wait "${COMPARE_WAIT:-45s}" "${peer[@]}" \
 		-out "/tmp/interop-$(printf '%s' "$label" | tr '/ ' '__').json"
+}
+
+# client_call <method> <base_url> <path> <token> [body]: запрос Client-Server API,
+# не 2xx - ошибка сценария с телом ответа.
+client_call() {
+	local method=$1 base=$2 path=$3 token=$4 body=${5:-'{}'} out code
+	out=$(mktemp)
+	code=$(curl -sSk --max-time 60 -o "$out" -w '%{http_code}' -X "$method" "$base/_matrix/client/v3$path" \
+		-H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$body" || true)
+	if [[ $code != 2* ]]; then
+		echo "$method $path: HTTP $code $(cat "$out")" >&2
+		rm -f "$out"
+		return 1
+	fi
+	cat "$out"
+	rm -f "$out"
+}
+
+a_call() { client_call "$1" "$A_URL" "$2" "$3" "${4:-}"; }
+syn_call() { client_call "$1" "$SYNAPSE_URL" "$2" "$3" "${4:-}"; }
+
+# synapse_bob_joined <room_id>: bob@synapse.test в комнате с точки зрения Synapse.
+synapse_bob_joined() {
+	syn_call GET /joined_rooms "$SYN_BOB_TOKEN" | python3 -c \
+		'import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin).get("joined_rooms",[]) else 1)' "$1"
+}
+
+# wait_synapse_bob <room_id> <joined|left>: ждет членства bob в Synapse (федерация
+# доставляет события с задержкой). Отказ - Synapse не принял событие членства.
+wait_synapse_bob() {
+	local room=$1 want=$2 i
+	for i in $(seq 1 45); do
+		if synapse_bob_joined "$room"; then
+			[[ $want == joined ]] && return 0
+		else
+			[[ $want == left ]] && return 0
+		fi
+		sleep 1
+	done
+	echo "bob@synapse.test: ожидали $want в $room, Synapse так и не применил событие" >&2
+	return 1
 }
 
 RESULT=0
@@ -259,67 +346,97 @@ scenario_reverse_join() {
 	join=$(curl -sSk --max-time 60 -X POST "$A_URL/_matrix/client/v3/rooms/$room/join" \
 		-H "Authorization: Bearer $ALICE_TOKEN" -H 'Content-Type: application/json' -d '{}')
 	printf '%s' "$join" | grep -q '"room_id"' || { echo "исходящий join: $join" >&2; return 1; }
-	sleep 2
 	compare "$room" "после invite/join synapse→a"
 }
 
 scenario_messages() {
 	local room=$ROOM_ID i eid
 	for i in $(seq 1 10); do
-		eid=$(curl -sSk --max-time 15 -X PUT \
-			"$A_URL/_matrix/client/v3/rooms/$room/send/m.room.message/interop-$i" \
-			-H "Authorization: Bearer $ALICE_TOKEN" -H 'Content-Type: application/json' \
-			-d "{\"msgtype\":\"m.text\",\"body\":\"interop-$i\"}" | json_field event_id)
+		eid=$(a_call PUT "/rooms/$room/send/m.room.message/interop-$i" "$ALICE_TOKEN" \
+			"{\"msgtype\":\"m.text\",\"body\":\"interop-$i\"}" | json_field event_id)
 		[[ -n $eid ]] || { echo "send interop-$i" >&2; return 1; }
 	done
-	sleep 3
 	compare "$room" "после 10 сообщений"
+}
+
+# Каждый шаг сценария - с «|| return 1»: run_scenario вызывает сценарий в if, где
+# set -e не действует, и раньше исход решала только последняя сверка.
+
+scenario_syngo_membership() {
+	# События членства, которые шлет наш сервер, пока Synapse остается в
+	# комнате: вход по приглашению, ban и unban, kick, повторный вход и свой
+	# leave. Synapse отвергал их, пока syngo клал в auth_events join_rules для
+	# leave/ban и членство отправителя дважды (правила 2.a и 2.b).
+	local room=$ROOM_ID
+	a_call POST "/rooms/$room/invite" "$ALICE_TOKEN" '{"user_id":"@carol:a.test"}' >/dev/null || return 1
+	a_call POST "/rooms/$room/join" "$CAROL_TOKEN" >/dev/null || return 1
+	compare "$room" "после join carol@a.test по приглашению" || return 1
+
+	a_call POST "/rooms/$room/ban" "$ALICE_TOKEN" '{"user_id":"@ghost:a.test","reason":"interop"}' >/dev/null || return 1
+	compare "$room" "после ban @ghost:a.test" || return 1
+
+	a_call POST "/rooms/$room/unban" "$ALICE_TOKEN" '{"user_id":"@ghost:a.test"}' >/dev/null || return 1
+	compare "$room" "после unban @ghost:a.test" || return 1
+
+	a_call POST "/rooms/$room/kick" "$ALICE_TOKEN" '{"user_id":"@carol:a.test","reason":"interop"}' >/dev/null || return 1
+	compare "$room" "после kick carol@a.test" || return 1
+
+	a_call POST "/rooms/$room/invite" "$ALICE_TOKEN" '{"user_id":"@carol:a.test"}' >/dev/null || return 1
+	a_call POST "/rooms/$room/join" "$CAROL_TOKEN" >/dev/null || return 1
+	compare "$room" "после повторного join carol@a.test" || return 1
+
+	a_call POST "/rooms/$room/leave" "$CAROL_TOKEN" >/dev/null || return 1
+	compare "$room" "после leave carol@a.test"
 }
 
 scenario_leave_rejoin() {
 	local room=$ROOM_ID
-	curl -sSk --max-time 15 -X POST "$SYNAPSE_URL/_matrix/client/v3/rooms/$room/leave" \
-		-H "Authorization: Bearer $SYN_BOB_TOKEN" -H 'Content-Type: application/json' -d '{}' >/dev/null
-	sleep 2
-	compare "$room" "после leave"
+	syn_call POST "/rooms/$room/leave" "$SYN_BOB_TOKEN" >/dev/null || return 1
+	wait_synapse_bob "$room" left || return 1
+	compare "$room" "после leave" left || return 1
 
-	curl -sSk --max-time 30 -X POST "$SYNAPSE_URL/_matrix/client/v3/rooms/$room/join" \
-		-H "Authorization: Bearer $SYN_BOB_TOKEN" -H 'Content-Type: application/json' -d '{}' >/dev/null
-	sleep 2
+	# Комната приватная (join_rule invite): вернуться можно только по новому
+	# приглашению. Комнаты Synapse больше не знает, поэтому сервер для входа -
+	# явно (server_name), иначе Synapse 1.165 отвечает 404, и следующие сценарии
+	# шли без Synapse.
+	a_call POST "/rooms/$room/invite" "$ALICE_TOKEN" '{"user_id":"@bob:synapse.test"}' >/dev/null || return 1
+	syn_call POST "/join/$room?server_name=a.test" "$SYN_BOB_TOKEN" >/dev/null || return 1
+	wait_synapse_bob "$room" joined || return 1
 	compare "$room" "после rejoin"
 }
 
 scenario_pl_conflict() {
 	local room=$ROOM_ID
 	# Красный/зелёный power-level: alice поднимает bob до 50 на a.test, затем оба
-	# одновременно пишут power_levels (bob — на Synapse).
-	curl -sSk --max-time 15 -X PUT \
-		"$A_URL/_matrix/client/v3/rooms/$room/state/m.room.power_levels/" \
-		-H "Authorization: Bearer $ALICE_TOKEN" -H 'Content-Type: application/json' \
-		-d '{"users":{"@alice:a.test":100,"@bob:synapse.test":50}}' >/dev/null
+	# одновременно пишут power_levels (bob — на Synapse; он может получить отказ,
+	# если повышение до него еще не дошло).
+	a_call PUT "/rooms/$room/state/m.room.power_levels/" "$ALICE_TOKEN" \
+		'{"users":{"@alice:a.test":100,"@bob:synapse.test":50}}' >/dev/null || return 1
 
 	curl -sSk --max-time 15 -X PUT \
 		"$SYNAPSE_URL/_matrix/client/v3/rooms/$room/state/m.room.power_levels/" \
 		-H "Authorization: Bearer $SYN_BOB_TOKEN" -H 'Content-Type: application/json' \
 		-d '{"users":{"@alice:a.test":90,"@bob:synapse.test":50}}' >/dev/null
 
-	sleep 3
 	compare "$room" "после конфликта power_levels"
 }
 
 scenario_ban_unban() {
 	local room=$ROOM_ID
-	curl -sSk --max-time 15 -X POST "$A_URL/_matrix/client/v3/rooms/$room/ban" \
-		-H "Authorization: Bearer $ALICE_TOKEN" -H 'Content-Type: application/json' \
-		-d '{"user_id":"@bob:synapse.test","reason":"interop"}' >/dev/null
-	sleep 2
-	compare "$room" "после ban"
+	a_call POST "/rooms/$room/ban" "$ALICE_TOKEN" '{"user_id":"@bob:synapse.test","reason":"interop"}' >/dev/null || return 1
+	# Synapse выходит из комнаты вместе с bob, его state пуст: принятие бана
+	# проверяем по членству bob в самом Synapse.
+	wait_synapse_bob "$room" left || return 1
+	compare "$room" "после ban" left || return 1
 
-	curl -sSk --max-time 15 -X POST "$A_URL/_matrix/client/v3/rooms/$room/unban" \
-		-H "Authorization: Bearer $ALICE_TOKEN" -H 'Content-Type: application/json' \
-		-d '{"user_id":"@bob:synapse.test"}' >/dev/null
-	sleep 2
-	compare "$room" "после unban"
+	a_call POST "/rooms/$room/unban" "$ALICE_TOKEN" '{"user_id":"@bob:synapse.test"}' >/dev/null || return 1
+	compare "$room" "после unban" left || return 1
+
+	# Возвращаем Synapse в комнату: без этого backfill шел впустую (bob получал 403).
+	a_call POST "/rooms/$room/invite" "$ALICE_TOKEN" '{"user_id":"@bob:synapse.test"}' >/dev/null || return 1
+	syn_call POST "/join/$room?server_name=a.test" "$SYN_BOB_TOKEN" >/dev/null || return 1
+	wait_synapse_bob "$room" joined || return 1
+	compare "$room" "после повторного приглашения bob"
 }
 
 scenario_backfill() {
@@ -328,15 +445,12 @@ scenario_backfill() {
 	compose stop syngod-a >/dev/null
 
 	for i in $(seq 1 5); do
-		curl -sSk --max-time 15 -X PUT \
-			"$SYNAPSE_URL/_matrix/client/v3/rooms/$room/send/m.room.message/backfill-$i" \
-			-H "Authorization: Bearer $SYN_BOB_TOKEN" -H 'Content-Type: application/json' \
-			-d "{\"msgtype\":\"m.text\",\"body\":\"backfill-$i\"}" >/dev/null
+		syn_call PUT "/rooms/$room/send/m.room.message/backfill-$i" "$SYN_BOB_TOKEN" \
+			"{\"msgtype\":\"m.text\",\"body\":\"backfill-$i\"}" >/dev/null || { compose start syngod-a >/dev/null; return 1; }
 	done
 
 	compose start syngod-a >/dev/null
 	wait_http_https "https://127.0.0.1:18008"
-	sleep 6
 	compare "$room" "после простоя и догона (backfill)"
 }
 
@@ -344,6 +458,7 @@ run_scenario "invite/join a.test → synapse.test" scenario_invite_join
 [[ -n ${ROOM_ID:-} ]] || fail "комната не создана"
 run_scenario "invite/join synapse.test → a.test" scenario_reverse_join
 run_scenario "10 сообщений и порядок" scenario_messages
+run_scenario "членство от a.test при Synapse в комнате (ban/unban/kick/leave)" scenario_syngo_membership
 run_scenario "конфликт power_levels (красный/зелёный)" scenario_pl_conflict
 run_scenario "leave/rejoin" scenario_leave_rejoin
 run_scenario "ban/unban" scenario_ban_unban

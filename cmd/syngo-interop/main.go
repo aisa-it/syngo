@@ -49,6 +49,10 @@ func main() {
 	token := flag.String("token", "", "access token администратора Synapse")
 	out := flag.String("out", "", "путь для JSON-выгрузки (пусто — не писать)")
 	timeout := flag.Duration("timeout", 30*time.Second, "таймаут запросов")
+	wait := flag.Duration("wait", 0,
+		"сколько повторять сверку до совпадения (федерация доставляет события не сразу); 0 - одна попытка")
+	requirePeer := flag.Bool("require-peer", false,
+		"пустое состояние у Synapse - расхождение: сценарий ждет, что Synapse в комнате")
 	flag.Parse()
 
 	if *dsn == "" || *roomID == "" || *synapseURL == "" || *token == "" {
@@ -58,9 +62,27 @@ func main() {
 		os.Exit(2)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
-	rep, err := compare(ctx, *dsn, *roomID, *synapseURL, *token)
-	cancel()
+	var (
+		rep *report
+		err error
+	)
+
+	// Повтор до совпадения вместо фиксированных sleep в сценариях: очередь
+	// федерации отправляет события с задержкой, и разовая сверка ловила
+	// состояние до доставки. Расхождение, которое не сходится за wait, - отказ.
+	deadline := time.Now().Add(*wait)
+
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+		rep, err = compare(ctx, *dsn, *roomID, *synapseURL, *token, *requirePeer)
+		cancel()
+
+		if (err == nil && rep.Equal) || !time.Now().Before(deadline) {
+			break
+		}
+
+		time.Sleep(time.Second)
+	}
 
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ОШИБКА: %v\n", err)
@@ -77,6 +99,10 @@ func main() {
 	}
 
 	if !rep.Equal {
+		if rep.Note != "" {
+			fmt.Fprintf(os.Stderr, "РАСХОЖДЕНИЕ: %s\n", rep.Note)
+		}
+
 		fmt.Fprintf(os.Stderr, "РАСХОЖДЕНИЕ: %d ключей (см. -out)\n", len(rep.Diff))
 
 		for _, line := range diffLines(rep.Diff) {
@@ -89,8 +115,9 @@ func main() {
 	fmt.Printf("OK: состояние совпадает 1:1 (%d ключей, Synapse %s)\n", len(rep.OurState), rep.SynapseVer)
 }
 
-// compare снимает состояние с обеих сторон и сравнивает.
-func compare(ctx context.Context, dsn, roomID, synapseURL, token string) (*report, error) {
+// compare снимает состояние с обеих сторон и сравнивает. requirePeer - Synapse
+// обязан быть в комнате: пустое состояние у него - расхождение.
+func compare(ctx context.Context, dsn, roomID, synapseURL, token string, requirePeer bool) (*report, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("подключение к БД: %w", err)
@@ -109,21 +136,15 @@ func compare(ctx context.Context, dsn, roomID, synapseURL, token string) (*repor
 	}
 
 	// Пустой state у пира — он вышел из комнаты и /state ему больше ничего не
-	// отдаёт (Synapse отвечает 200 с пустым списком). Сверять нечего: наши
-	// события у него законно удалены вместе с членством (leave/ban).
-	if their != nil && len(their) == 0 {
-		return &report{
-			RoomID: roomID, SynapseURL: synapseURL, SynapseVer: version,
-			CheckedAt: time.Now().UTC(), Equal: true, Note: "state у пира пуст (left)",
-		}, nil
-	}
+	// отдаёт (Synapse отвечает 200 с пустым списком); nil — пир комнаты уже не
+	// знает (вышел/удалил).
+	if len(their) == 0 {
+		note := "пир не знает комнату (left)"
+		if their != nil {
+			note = "state у пира пуст (left)"
+		}
 
-	// nil — пир комнаты уже не знает (вышел/удалил). Сверять нечего.
-	if their == nil {
-		return &report{
-			RoomID: roomID, SynapseURL: synapseURL, SynapseVer: version,
-			CheckedAt: time.Now().UTC(), Equal: true, Note: "пир не знает комнату (left)",
-		}, nil
+		return absentPeerReport(roomID, synapseURL, version, note, requirePeer), nil
 	}
 
 	rep := &report{
@@ -134,6 +155,24 @@ func compare(ctx context.Context, dsn, roomID, synapseURL, token string) (*repor
 	rep.Equal = len(rep.Diff) == 0
 
 	return rep, nil
+}
+
+// absentPeerReport - вердикт, когда у Synapse нет состояния комнаты. После его
+// leave или ban сверять нечего: наши события у него законно удалены вместе с
+// членством. Но если сценарий ждет Synapse в комнате (requirePeer), это
+// расхождение: раньше такая сверка «совпадала», и прогон молча проходил после
+// неудачного повторного входа Synapse.
+func absentPeerReport(roomID, synapseURL, version, note string, requirePeer bool) *report {
+	rep := &report{
+		RoomID: roomID, SynapseURL: synapseURL, SynapseVer: version,
+		CheckedAt: time.Now().UTC(), Equal: !requirePeer, Note: note,
+	}
+
+	if requirePeer {
+		rep.Note = note + ", а сценарий ждет Synapse в комнате"
+	}
+
+	return rep
 }
 
 // ourState читает room_state нашего сервера.

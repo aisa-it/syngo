@@ -270,3 +270,80 @@ func TestValidateAuthEventsDuplicateKey(t *testing.T) {
 		t.Fatalf("корректные auth_events отклонены: %v", err)
 	}
 }
+
+// TestValidateAuthEventsUnexpectedKey — в auth_events только ключи алгоритма
+// выбора (спека 2.b, Synapse auth_types_for_event): join_rules - для join,
+// invite и knock, членство - отправителя, цели и авторизующего restricted join.
+func TestValidateAuthEventsUnexpectedKey(t *testing.T) {
+	t.Parallel()
+
+	withID := func(event auth.Event, id string) auth.Event {
+		event.EventID = id
+
+		return event
+	}
+
+	create := withID(ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local"}`, nil), "$create")
+	levels := withID(ev("m.room.power_levels", "@alice:test.local", ptr(""), `{"users":{"@alice:test.local":100}}`, nil), "$pl")
+	rules := withID(ev("m.room.join_rules", "@alice:test.local", ptr(""), `{"join_rule":"restricted"}`, nil), "$jr")
+	alice := withID(ev("m.room.member", "@alice:test.local", ptr("@alice:test.local"), `{"membership":"join"}`, nil), "$alice")
+	bob := withID(ev("m.room.member", "@bob:remote.test", ptr("@bob:remote.test"), `{"membership":"join"}`, nil), "$bob")
+	carol := withID(ev("m.room.member", "@carol:test.local", ptr("@carol:test.local"), `{"membership":"join"}`, nil), "$carol")
+
+	member := func(sender, target, content string) auth.Event {
+		return ev("m.room.member", sender, ptr(target), content, nil)
+	}
+
+	cases := []struct {
+		name      string
+		event     auth.Event
+		auth      []auth.Event
+		wantError bool
+	}{
+		{
+			name:  "join_rules в своем join - ожидаемый ключ",
+			event: member("@bob:remote.test", "@bob:remote.test", `{"membership":"join"}`),
+			auth:  []auth.Event{create, levels, rules, bob},
+		},
+		{
+			name:      "join_rules в своем leave - отказ",
+			event:     member("@bob:remote.test", "@bob:remote.test", `{"membership":"leave"}`),
+			auth:      []auth.Event{create, levels, rules, bob},
+			wantError: true,
+		},
+		{
+			name:      "join_rules в ban - отказ",
+			event:     member("@alice:test.local", "@bob:remote.test", `{"membership":"ban"}`),
+			auth:      []auth.Event{create, levels, rules, alice, bob},
+			wantError: true,
+		},
+		{
+			name:  "ban без join_rules - ожидаемые ключи",
+			event: member("@alice:test.local", "@bob:remote.test", `{"membership":"ban"}`),
+			auth:  []auth.Event{create, levels, alice, bob},
+		},
+		{
+			name:      "членство постороннего в сообщении - отказ",
+			event:     ev("m.room.message", "@bob:remote.test", nil, `{"body":"x"}`, nil),
+			auth:      []auth.Event{create, levels, bob, carol},
+			wantError: true,
+		},
+		{
+			name: "членство авторизующего restricted join - ожидаемый ключ",
+			event: member("@bob:remote.test", "@bob:remote.test",
+				`{"membership":"join","join_authorised_via_users_server":"@carol:test.local"}`),
+			auth: []auth.Event{create, levels, rules, carol},
+		},
+	}
+
+	for _, tc := range cases {
+		err := auth.ValidateAuthEvents(tc.event, tc.auth)
+		if tc.wantError && !errors.Is(err, auth.ErrUnauthorized) {
+			t.Errorf("%s: ожидали отказ, получили %v", tc.name, err)
+		}
+
+		if !tc.wantError && err != nil {
+			t.Errorf("%s: неожиданный отказ: %v", tc.name, err)
+		}
+	}
+}

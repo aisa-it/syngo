@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aisa-it/syngo/internal/federation/auth"
 	"github.com/aisa-it/syngo/internal/federation/signing"
 )
 
@@ -162,10 +163,10 @@ type RoomStore interface {
 	// событий с > (depth, stream). found=false - таких событий нет.
 	StreamAtDepth(ctx context.Context, roomID string, depth, stream int64, backward bool) (pos int64, found bool, err error)
 	Membership(ctx context.Context, roomID, userID string) (string, error)
-	// AuthEventIDs отдаёт event_id'ы auth-событий для нового события комнаты
-	// (create, power_levels, member отправителя и участника, join_rules). Нужны до
+	// AuthEventIDs отдаёт event_id'ы текущего состояния комнаты по ключам keys
+	// (выбор auth_events - auth.AuthTypesForEvent), без повторов. Нужны до
 	// расчёта event_id: reference hash считается по каноническому JSON с auth_events.
-	AuthEventIDs(ctx context.Context, roomID, sender, eventType string, stateKey *string) ([]string, error)
+	AuthEventIDs(ctx context.Context, roomID string, keys []auth.StateKey) ([]string, error)
 	// MembersPage — страница m.room.member-событий комнаты (state_key > at).
 	MembersPage(ctx context.Context, roomID, at string, limit int) ([]Event, string, error)
 	// ForgetRoom помечает комнату забытой для пользователя.
@@ -1070,7 +1071,7 @@ func (s *RoomService) newEvent(
 	}
 	// auth_events обязаны быть до расчёта id: они входят в канонический JSON, из
 	// которого считается reference hash.
-	event.AuthEvents = s.authEventIDs(ctx, roomID, sender, eventType, stateKey, prev)
+	event.AuthEvents = s.authEventIDs(ctx, roomID, sender, eventType, stateKey, content, prev)
 
 	// v12: create в auth_events не входит, его id выводится из room_id (MSC4291).
 	// Synapse отвергает событие v12 с create в auth_events.
@@ -1187,9 +1188,9 @@ func PDUObject(event Event) map[string]any {
 		prev = []string{}
 	}
 
-	auth := event.AuthEvents
-	if auth == nil {
-		auth = []string{}
+	authEvents := event.AuthEvents
+	if authEvents == nil {
+		authEvents = []string{}
 	}
 
 	content := event.Content
@@ -1203,7 +1204,7 @@ func PDUObject(event Event) map[string]any {
 		"room_id":          event.RoomID,
 		"content":          content,
 		"prev_events":      prev,
-		"auth_events":      auth,
+		"auth_events":      authEvents,
 		"depth":            event.Depth,
 		"origin_server_ts": event.OriginServerTS,
 	}
@@ -1253,31 +1254,42 @@ func contentRedacts(content json.RawMessage) string {
 	return body.Redacts
 }
 
-// authEventIDs берёт auth-события из хранилища; для ещё не записанной комнаты
-// (genesis в CreateRoom) — из уже собранных событий.
+// authEventIDs выбирает auth-события по алгоритму спецификации
+// (auth.AuthTypesForEvent) из текущего состояния комнаты; для ещё не записанной
+// комнаты (genesis в CreateRoom) — из уже собранных событий.
+//
+// Раньше выбор был свой: join_rules шел в auth_events любого m.room.member, а
+// членство отправителя в своем membership-событии - дважды. Synapse отвергал
+// такие leave, ban, kick и unban (правила 2.a и 2.b).
 func (s *RoomService) authEventIDs(
-	ctx context.Context, roomID, sender, eventType string, stateKey *string, prev []Event,
+	ctx context.Context, roomID, sender, eventType string, stateKey *string, content json.RawMessage, prev []Event,
 ) []string {
-	if ids, err := s.store.AuthEventIDs(ctx, roomID, sender, eventType, stateKey); err == nil && len(ids) > 0 {
+	wanted := auth.AuthTypesForEvent(auth.Event{
+		RoomID: roomID, Type: eventType, Sender: sender, StateKey: stateKey, Content: content,
+	})
+
+	keys := make([]auth.StateKey, 0, len(wanted))
+	for key := range wanted {
+		keys = append(keys, key)
+	}
+
+	// Порядок запросов к хранилищу детерминирован (итоговые id все равно
+	// сортируются в newEvent).
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].Type != keys[j].Type {
+			return keys[i].Type < keys[j].Type
+		}
+
+		return keys[i].StateKey < keys[j].StateKey
+	})
+
+	if ids, err := s.store.AuthEventIDs(ctx, roomID, keys); err == nil && len(ids) > 0 {
 		return ids
 	}
 
-	// Ключи — type + \x00 + state_key: так же строится lookup ниже. Раньше create и
-	// power_levels были без \x00 и никогда не попадали в auth_events — их события
-	// уходили без ссылки на create, и Synapse отвергал PL («No create event in auth
-	// events»).
-	needed := map[string]bool{
-		"m.room.create\x00":          true,
-		"m.room.power_levels\x00":    true,
-		"m.room.member\x00" + sender: true,
-	}
-
-	if eventType == "m.room.member" && stateKey != nil {
-		needed["m.room.member\x00"+*stateKey] = true
-		needed["m.room.join_rules\x00"] = true
-	}
-
-	var ids []string
+	// genesis: по ключу берется последнее событие (initial_state может повторить
+	// ключ пресета), чтобы в auth_events не было двух событий одного ключа.
+	latest := map[auth.StateKey]string{}
 
 	for i := range prev {
 		event := &prev[i]
@@ -1285,8 +1297,16 @@ func (s *RoomService) authEventIDs(
 			continue
 		}
 
-		if needed[event.Type+"\x00"+*event.StateKey] {
-			ids = append(ids, event.EventID)
+		key := auth.StateKey{Type: event.Type, StateKey: *event.StateKey}
+		if _, ok := wanted[key]; ok {
+			latest[key] = event.EventID
+		}
+	}
+
+	ids := make([]string, 0, len(latest))
+	for _, key := range keys {
+		if id, ok := latest[key]; ok {
+			ids = append(ids, id)
 		}
 	}
 

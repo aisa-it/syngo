@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aisa-it/syngo/internal/core"
+	"github.com/aisa-it/syngo/internal/federation/auth"
 )
 
 // MemRoomStore — потокобезопасное in-memory хранилище комнат, событий, состояния
@@ -344,28 +345,25 @@ func (m *MemRoomStore) StateAtStream(_ context.Context, roomID string, pos int64
 }
 
 // AuthEventIDs отдаёт auth-события для нового события (реализация core.RoomStore).
-func (m *MemRoomStore) AuthEventIDs(
-	_ context.Context, roomID, sender, eventType string, stateKey *string,
-) ([]string, error) {
+func (m *MemRoomStore) AuthEventIDs(_ context.Context, roomID string, keys []auth.StateKey) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	types := [][2]string{
-		{"m.room.create", ""},
-		{"m.room.power_levels", ""},
-		{"m.room.member", sender},
-	}
+	out := make([]string, 0, len(keys))
+	seen := make(map[string]struct{}, len(keys))
 
-	if eventType == "m.room.member" && stateKey != nil {
-		types = append(types, [2]string{"m.room.member", *stateKey}, [2]string{"m.room.join_rules", ""})
-	}
-
-	out := make([]string, 0, len(types))
-
-	for _, pair := range types {
-		if eventID, ok := m.state[roomID][pair[0]+"\x00"+pair[1]]; ok {
-			out = append(out, eventID)
+	for _, key := range keys {
+		eventID, ok := m.state[roomID][key.Type+"\x00"+key.StateKey]
+		if !ok {
+			continue
 		}
+
+		if _, dup := seen[eventID]; dup {
+			continue
+		}
+
+		seen[eventID] = struct{}{}
+		out = append(out, eventID)
 	}
 
 	return out, nil
