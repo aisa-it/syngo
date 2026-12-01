@@ -126,6 +126,67 @@ func BuildState(events []Event) (State, error) {
 	return state, nil
 }
 
+// StateKey - ключ состояния комнаты: тип события и state_key.
+type StateKey struct {
+	Type     string
+	StateKey string
+}
+
+// AuthTypesForEvent - ключи состояния, которые выбирает алгоритм auth_events
+// спецификации (Synapse auth_types_for_event): create (кроме комнат v12),
+// power_levels и членство отправителя; для m.room.member еще членство цели,
+// join_rules - только для join, invite и knock, m.room.third_party_invite по
+// токену приглашения и членство join_authorised_via_users_server для join.
+// Один источник для выбора auth_events своих событий и проверки чужих
+// (правило 2.b).
+func AuthTypesForEvent(ev Event) map[StateKey]struct{} {
+	if ev.Type == "m.room.create" {
+		return map[StateKey]struct{}{}
+	}
+
+	out := map[StateKey]struct{}{
+		{Type: "m.room.power_levels"}:                {},
+		{Type: "m.room.member", StateKey: ev.Sender}: {},
+	}
+
+	if !IsCreateHashRoomID(ev.RoomID) {
+		out[StateKey{Type: "m.room.create"}] = struct{}{}
+	}
+
+	if ev.Type != "m.room.member" || ev.StateKey == nil {
+		return out
+	}
+
+	var content struct {
+		Membership       string `json:"membership"`
+		ThirdPartyInvite *struct {
+			Signed struct {
+				Token string `json:"token"`
+			} `json:"signed"`
+		} `json:"third_party_invite"`
+		Authorising string `json:"join_authorised_via_users_server"`
+	}
+
+	_ = json.Unmarshal(ev.Content, &content)
+
+	switch content.Membership {
+	case "join", "invite", "knock":
+		out[StateKey{Type: "m.room.join_rules"}] = struct{}{}
+	}
+
+	out[StateKey{Type: "m.room.member", StateKey: *ev.StateKey}] = struct{}{}
+
+	if content.Membership == "invite" && content.ThirdPartyInvite != nil {
+		out[StateKey{Type: "m.room.third_party_invite", StateKey: content.ThirdPartyInvite.Signed.Token}] = struct{}{}
+	}
+
+	if content.Membership == "join" && content.Authorising != "" {
+		out[StateKey{Type: "m.room.member", StateKey: content.Authorising}] = struct{}{}
+	}
+
+	return out
+}
+
 // allowedAuthTypes — типы событий, которые по спеке могут быть в auth_events.
 var allowedAuthTypes = map[string]struct{}{
 	"m.room.create":             {},
@@ -160,6 +221,10 @@ func ValidateAuthEvents(ev Event, authEvents []Event) error {
 	// старые power_levels рядом с текущими.
 	seenKeys := make(map[[2]string]struct{}, len(authEvents))
 
+	// Правило 2.b: только ключи алгоритма выбора auth_events. Synapse
+	// отвергает, например, join_rules в auth_events leave или ban.
+	expected := AuthTypesForEvent(ev)
+
 	var hasCreate bool
 
 	for i := range authEvents {
@@ -184,6 +249,13 @@ func ValidateAuthEvents(ev Event, authEvents []Event) error {
 		}
 
 		seenKeys[key] = struct{}{}
+
+		// create проверяется ниже отдельно (в v12 он запрещен, иначе обязателен).
+		if authEvent.Type != "m.room.create" {
+			if _, ok := expected[StateKey{Type: authEvent.Type, StateKey: stateKey}]; !ok {
+				return fmt.Errorf("%w: unexpected auth_event for (%s, %q)", ErrUnauthorized, authEvent.Type, stateKey)
+			}
+		}
 
 		if authEvent.RoomID != ev.RoomID {
 			return fmt.Errorf("%w: auth_event %s from another room", ErrUnauthorized, authEvent.EventID)

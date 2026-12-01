@@ -836,49 +836,16 @@ func creatorOf(create Event) string {
 // (auth_types_for_event в Synapse): power_levels, членство отправителя, create
 // (кроме комнат v12), для членства - цель, join_rules для join/invite/knock,
 // third_party_invite по токену и авторизующий пользователь restricted join.
+// Сам выбор - auth.AuthTypesForEvent: он же выбирает auth_events своих событий
+// и проверяет чужие.
 func AuthTypesForEvent(ev Event) map[Key]struct{} {
-	if ev.Type == typeCreate {
-		return map[Key]struct{}{}
-	}
+	keys := auth.AuthTypesForEvent(auth.Event{
+		RoomID: ev.RoomID, Type: ev.Type, Sender: ev.Sender, StateKey: ev.StateKey, Content: ev.Content,
+	})
 
-	out := map[Key]struct{}{
-		{Type: typePowerLevels}:                 {},
-		{Type: typeMember, StateKey: ev.Sender}: {},
-	}
-
-	if !auth.IsCreateHashRoomID(ev.RoomID) {
-		out[Key{Type: typeCreate}] = struct{}{}
-	}
-
-	if ev.Type != typeMember || ev.StateKey == nil {
-		return out
-	}
-
-	var content struct {
-		Membership       string `json:"membership"`
-		ThirdPartyInvite *struct {
-			Signed struct {
-				Token string `json:"token"`
-			} `json:"signed"`
-		} `json:"third_party_invite"`
-		Authorising string `json:"join_authorised_via_users_server"`
-	}
-
-	_ = json.Unmarshal(ev.Content, &content)
-
-	switch content.Membership {
-	case "join", "invite", "knock":
-		out[Key{Type: typeJoinRules}] = struct{}{}
-	}
-
-	out[Key{Type: typeMember, StateKey: *ev.StateKey}] = struct{}{}
-
-	if content.Membership == "invite" && content.ThirdPartyInvite != nil {
-		out[Key{Type: typeTPInvite, StateKey: content.ThirdPartyInvite.Signed.Token}] = struct{}{}
-	}
-
-	if content.Membership == "join" && content.Authorising != "" {
-		out[Key{Type: typeMember, StateKey: content.Authorising}] = struct{}{}
+	out := make(map[Key]struct{}, len(keys))
+	for key := range keys {
+		out[Key{Type: key.Type, StateKey: key.StateKey}] = struct{}{}
 	}
 
 	return out
