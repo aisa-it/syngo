@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 )
@@ -294,5 +295,46 @@ func TestUserDirectorySearch(t *testing.T) {
 
 	if len(resp.Results) != 0 {
 		t.Fatalf("свой профиль попал в выдачу: %+v", resp.Results)
+	}
+}
+
+// TestUserDirectorySearchLimited — limited считается по найденным без себя:
+// ровно limit чужих результатов - не limited, больше - limited и обрезка до limit.
+func TestUserDirectorySearchLimited(t *testing.T) {
+	t.Parallel()
+
+	server := newRoomsServer(t)
+	userA := registerUser(t, server, "usera", "1234567890")
+	registerUser(t, server, "userb", "1234567890")
+	registerUser(t, server, "userc", "1234567890")
+
+	search := func(limit int) (int, bool) {
+		t.Helper()
+
+		rec := do(t, server, http.MethodPost, "/_matrix/client/v3/user_directory/search",
+			fmt.Sprintf(`{"search_term":"user","limit":%d}`, limit), userA.AccessToken)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("user_directory/search: %d %s", rec.Code, rec.Body.String())
+		}
+
+		var resp struct {
+			Results []json.RawMessage `json:"results"`
+			Limited bool              `json:"limited"`
+		}
+
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+
+		return len(resp.Results), resp.Limited
+	}
+
+	// Чужих совпадений два (userb, userc), usera - сам ищущий.
+	if count, limited := search(2); count != 2 || limited {
+		t.Fatalf("limit=2: %d результатов, limited=%v; ожидали 2 и false", count, limited)
+	}
+
+	if count, limited := search(1); count != 1 || !limited {
+		t.Fatalf("limit=1: %d результатов, limited=%v; ожидали 1 и true", count, limited)
 	}
 }

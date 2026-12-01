@@ -11,6 +11,22 @@ same Synapse baseline. See "Versions and compatibility" in the README.
 - Added Synapse copyright and derivation notices for the ported state resolution code and tests.
 - Added the public `/_syngo/v1/source` license/source offer; the federation version endpoint
   reports the same fields. Container images include `LICENSE` and `NOTICE` in `/licenses`.
+- Event auth rules now match the spec and Synapse. A power_levels event can no longer change
+  or remove values above the sender's level. Ban, kick and unban require the sender to be
+  joined, and unban also needs the kick level. A user can leave only from invite, join or
+  knock, and can knock only for themselves. A `state_key` starting with `@` can only be set
+  by that user. Redactions need only the send level. The creator can join without an invite
+  only as the first event after `m.room.create`. A re-invite requires the invite level.
+  `auth_events` with duplicate `(type, state_key)` pairs are rejected.
+- Local joins to restricted rooms check the allow list. The server picks
+  `join_authorised_via_users_server` itself and ignores the value sent by the client.
+- Admin login issues the token only to the account whose password was checked. Password login
+  keeps the localpart's case, so the exact match wins when users differ only in case.
+- An admin password reset also deletes the user's pushers. Refreshing a token no longer
+  clears the device display name. The minimum password length at registration is counted
+  in characters.
+- User directory search treats `%` and `_` literally and reports `limited` correctly.
+  `/leave` can rescind a knock.
 
 ## v1.165.0 - 2026-11-23
 

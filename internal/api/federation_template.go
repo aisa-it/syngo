@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -138,20 +137,8 @@ func (s *Server) membershipTemplate(ctx context.Context, roomID, userID, members
 		case "join", "invite":
 		default:
 			authoriser, err := s.restrictedJoinAuthoriser(ctx, roomID, userID, state)
-
-			switch {
-			case errors.Is(err, errNoAllowedMembership):
-				return nil, &membershipError{
-					status: http.StatusForbidden, errcode: "M_UNABLE_TO_AUTHORISE_JOIN",
-					message: "You do not belong to any of the required rooms to join this room",
-				}
-			case errors.Is(err, errNoAuthoriser):
-				return nil, &membershipError{
-					status: http.StatusBadRequest, errcode: "M_UNABLE_TO_GRANT_JOIN",
-					message: "No local user can authorise the join",
-				}
-			case err != nil:
-				return nil, internal()
+			if merr := restrictedJoinError(err); merr != nil {
+				return nil, merr
 			}
 
 			content["join_authorised_via_users_server"] = authoriser

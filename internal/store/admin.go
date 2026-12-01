@@ -576,8 +576,16 @@ func (db *DB) AdminSetPasswordHash(ctx context.Context, actor, userID, hash stri
 		return fmt.Errorf("store: admin password revoke: %w", err)
 	}
 
+	// Пушеры отозванных сессий удаляются вместе с токенами (как RevokeAllTokens):
+	// иначе пушер, заведенный захватившим учетку, получает уведомления и после
+	// сброса пароля.
+	pushers, err := tx.Exec(ctx, `DELETE FROM pushers WHERE user_id = $1`, userID)
+	if err != nil {
+		return fmt.Errorf("store: admin password pushers: %w", err)
+	}
+
 	if err := insertAuditTx(ctx, tx, actor, "password_reset", userID,
-		map[string]any{"revoked_tokens": revoked.RowsAffected()}); err != nil {
+		map[string]any{"revoked_tokens": revoked.RowsAffected(), "deleted_pushers": pushers.RowsAffected()}); err != nil {
 		return err
 	}
 

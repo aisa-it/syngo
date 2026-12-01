@@ -149,14 +149,14 @@ func TestCreateContentChecks(t *testing.T) {
 }
 
 // TestRestrictedJoin — вход в restricted-комнату требует авторизующего участника
-// с достаточным уровнем; без него restricted-комната открыта всем.
+// с достаточным уровнем (спека 4.c.v). Членство в allow-комнатах auth rules не
+// проверяют: это делает авторизующий сервер до подписи join.
 func TestRestrictedJoin(t *testing.T) {
 	t.Parallel()
 
 	restricted := func() auth.State {
 		s := stateWith(t)
 		s.JoinRules = "restricted"
-		s.JoinRulesAllow = []string{"!allowed:test.local"}
 
 		return s
 	}
@@ -164,7 +164,6 @@ func TestRestrictedJoin(t *testing.T) {
 	cases := []struct {
 		name      string
 		content   string
-		allow     map[string]string
 		wantError bool
 	}{
 		{
@@ -186,26 +185,12 @@ func TestRestrictedJoin(t *testing.T) {
 			name:    "авторизующий участник — вход разрешён",
 			content: `{"membership":"join","join_authorised_via_users_server":"@alice:test.local"}`,
 		},
-		{
-			name:    "членство в allow-комнате разрешает вход",
-			content: `{"membership":"join"}`,
-			allow:   map[string]string{"!allowed:test.local": "join"},
-		},
-		{
-			name:      "leave в allow-комнате не разрешает вход",
-			content:   `{"membership":"join"}`,
-			allow:     map[string]string{"!allowed:test.local": "leave"},
-			wantError: true,
-		},
 	}
 
 	for _, tc := range cases {
 		event := ev("m.room.member", "@bob:remote.test", ptr("@bob:remote.test"), tc.content, nil)
 
-		st := restricted()
-		st.AllowMemberships = tc.allow
-
-		err := auth.Check(event, st)
+		err := auth.Check(event, restricted())
 		if tc.wantError && err == nil {
 			t.Errorf("%s: ожидали отказ, вход принят", tc.name)
 		}
@@ -283,9 +268,15 @@ func TestCreatorWithoutContentCreator(t *testing.T) {
 		t.Fatalf("уровень чужого = %d, want 0", level)
 	}
 
-	join := ev("m.room.member", "@alice:test.local", ptr("@alice:test.local"), `{"membership":"join"}`, nil)
+	join := ev("m.room.member", "@alice:test.local", ptr("@alice:test.local"), `{"membership":"join"}`, []string{create.EventID})
 	if err := auth.Check(join, state); err != nil {
 		t.Fatalf("первый join создателя v11 отклонен: %v", err)
+	}
+
+	// Позже (prev_event - не create) создатель без приглашения не входит.
+	rejoin := ev("m.room.member", "@alice:test.local", ptr("@alice:test.local"), `{"membership":"join"}`, []string{"$later"})
+	if err := auth.Check(rejoin, state); !errors.Is(err, auth.ErrUnauthorized) {
+		t.Fatalf("повторный вход создателя без приглашения принят: %v", err)
 	}
 
 	foreign := ev("m.room.member", "@bob:test.local", ptr("@bob:test.local"), `{"membership":"join"}`, nil)

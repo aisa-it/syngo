@@ -262,7 +262,9 @@ func (a *Auth) Register(ctx context.Context, req RegisterRequest) (LoginResult, 
 		return LoginResult{}, err
 	}
 
-	if len(req.Password) < a.opts.MinPasswordLength {
+	// Длина в символах, как в ChangePassword и HashPassword: в байтах кириллический
+	// пароль проходил регистрацию, но не проходил смену того же пароля.
+	if len([]rune(req.Password)) < a.opts.MinPasswordLength {
 		return LoginResult{}, ErrWeakPassword
 	}
 
@@ -344,7 +346,10 @@ func (a *Auth) authenticate(ctx context.Context, identifier, password string) (U
 		return User{}, ErrInvalidCredentials
 	}
 
-	user, err := a.store.UserByLocalpart(ctx, strings.ToLower(username))
+	// Регистр сохраняем: UserByLocalpart ищет без учета регистра, но при
+	// нескольких вариантах (Alice и alice из Synapse) берет точное совпадение.
+	// Приведение к нижнему регистру проверяло пароль не той учетки.
+	user, err := a.store.UserByLocalpart(ctx, username)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return User{}, ErrInvalidCredentials

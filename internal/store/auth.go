@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgerrcode"
@@ -144,13 +145,15 @@ func (s *AuthStore) CountPasswordHashes(ctx context.Context) (argon2id, bcrypt i
 	return argon2id, bcrypt, nil
 }
 
-// UpsertDevice создаёт устройство или обновляет его отображаемое имя.
+// UpsertDevice создаёт устройство или обновляет его отображаемое имя. Пустое
+// имя существующее не затирает: refresh токена и вход с известным device_id без
+// initial_device_display_name раньше стирали имя устройства.
 func (s *AuthStore) UpsertDevice(ctx context.Context, device core.Device) error {
 	const query = `
 		INSERT INTO devices (user_id, device_id, display_name)
 		VALUES ($1, $2, $3)
 		ON CONFLICT (user_id, device_id) DO UPDATE
-		SET display_name = EXCLUDED.display_name`
+		SET display_name = coalesce(nullif(EXCLUDED.display_name, ''), devices.display_name)`
 
 	if _, err := s.db.pool.Exec(ctx, query, device.UserID, device.DeviceID, device.DisplayName); err != nil {
 		return fmt.Errorf("store: upsert device %s/%s: %w", device.UserID, device.DeviceID, err)
@@ -386,23 +389,39 @@ func (s *AuthStore) DeactivateUser(ctx context.Context, userID string) error {
 	return nil
 }
 
+// maxSearchUsers - верхняя граница строк SearchUsers.
+const maxSearchUsers = 100
+
+// likeEscaper экранирует метасимволы LIKE (ESCAPE '\').
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// escapeLike - term как буквальная подстрока для LIKE/ILIKE.
+func escapeLike(term string) string {
+	return likeEscaper.Replace(term)
+}
+
 // SearchUsers ищет локальных пользователей по localpart или display_name
 // (регистронезависимо). Отключённые аккаунты не попадают в выдачу.
 // Используется GET /user_directory/search.
 func (s *AuthStore) SearchUsers(ctx context.Context, term string, limit int) ([]core.User, error) {
-	if limit <= 0 || limit > 50 {
+	switch {
+	case limit <= 0:
 		limit = 10
+	case limit > maxSearchUsers:
+		limit = maxSearchUsers
 	}
 
+	// % и _ в запросе - обычные символы: иначе search_term "%" выдавал всех
+	// пользователей сервера.
 	const query = `
 		SELECT user_id, localpart, password_hash, display_name, coalesce(avatar_url, ''), deactivated, is_admin
 		FROM users
 		WHERE NOT deactivated
-		  AND (localpart ILIKE '%' || $1 || '%' OR display_name ILIKE '%' || $1 || '%')
+		  AND (localpart ILIKE '%' || $1 || '%' ESCAPE '\' OR display_name ILIKE '%' || $1 || '%' ESCAPE '\')
 		ORDER BY localpart
 		LIMIT $2`
 
-	rows, err := s.db.pool.Query(ctx, query, term, limit)
+	rows, err := s.db.pool.Query(ctx, query, escapeLike(term), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: search users %q: %w", term, err)
 	}

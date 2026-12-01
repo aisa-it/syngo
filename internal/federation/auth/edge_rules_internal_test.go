@@ -3,7 +3,9 @@ package auth
 import "testing"
 
 // TestThirdPartyInviteAndRedactionLevels — спека v10/v11: событие
-// m.room.third_party_invite требует invite-уровня, m.room.redaction — redact.
+// m.room.third_party_invite требует invite-уровня. m.room.redaction в auth rules
+// требует только уровня отправки (events[m.room.redaction] или events_default):
+// redact-уровень проверяется при применении redaction (с комнат v3).
 func TestThirdPartyInviteAndRedactionLevels(t *testing.T) {
 	t.Parallel()
 
@@ -32,7 +34,13 @@ func TestThirdPartyInviteAndRedactionLevels(t *testing.T) {
 		Content: []byte(`{"redacts":"$e"}`),
 	}
 
+	if err := Check(redaction, state); err != nil {
+		t.Fatalf("redaction своего события с уровнем 0 отклонена при redact=50: %v", err)
+	}
+
+	state.PowerLevels.Events = map[string]int{"m.room.redaction": 50}
+
 	if err := Check(redaction, state); err == nil {
-		t.Fatal("redaction с уровнем 0 не должен проходить при redact=50")
+		t.Fatal("redaction с уровнем 0 не должна проходить при events[m.room.redaction]=50")
 	}
 }

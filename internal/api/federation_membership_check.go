@@ -400,6 +400,57 @@ func (s *Server) restrictedJoinAuthoriser(ctx context.Context, roomID, userID st
 	return candidates[0].userID, nil
 }
 
+// restrictedJoinError - ответ на ошибку restrictedJoinAuthoriser (nil - ошибки нет).
+func restrictedJoinError(err error) *membershipError {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errNoAllowedMembership):
+		return &membershipError{
+			status: http.StatusForbidden, errcode: "M_UNABLE_TO_AUTHORISE_JOIN",
+			message: "You do not belong to any of the required rooms to join this room",
+		}
+	case errors.Is(err, errNoAuthoriser):
+		return &membershipError{
+			status: http.StatusBadRequest, errcode: "M_UNABLE_TO_GRANT_JOIN",
+			message: "No local user can authorise the join",
+		}
+	default:
+		return &membershipError{status: http.StatusInternalServerError, errcode: ErrCodeUnknown, message: "Failed to read room"}
+	}
+}
+
+// localRestrictedJoinAuthoriser - авторизующий для локального join userID в
+// нашу restricted-комнату (Synapse _should_perform_remote_join): пользователь
+// обязан быть joined в комнате allow-списка, а join_authorised_via_users_server
+// выбирает сервер, не клиент. "" - авторизующий не нужен: комната не restricted
+// или пользователь уже joined/invited.
+func (s *Server) localRestrictedJoinAuthoriser(ctx context.Context, roomID, userID string) (string, *membershipError) {
+	stateKey := userID
+	draft := store.FedPDU{RoomID: roomID, Type: "m.room.member", Sender: userID, StateKey: &stateKey}
+
+	state, err := s.currentAuthState(ctx, draft)
+	if err != nil {
+		return "", restrictedJoinError(err)
+	}
+
+	if !isRestrictedJoinRule(state.JoinRules) {
+		return "", nil
+	}
+
+	switch state.Members[userID] {
+	case "join", "invite":
+		return "", nil
+	}
+
+	authoriser, err := s.restrictedJoinAuthoriser(ctx, roomID, userID, state)
+	if merr := restrictedJoinError(err); merr != nil {
+		return "", merr
+	}
+
+	return authoriser, nil
+}
+
 // requireAllowedMembership - пользователь joined хотя бы в одной комнате
 // allow-списка restricted join_rules комнаты.
 func (s *Server) requireAllowedMembership(ctx context.Context, roomID, userID string) error {

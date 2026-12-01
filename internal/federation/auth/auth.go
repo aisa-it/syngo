@@ -54,22 +54,24 @@ type powerLevels struct {
 	Redact        *int           `json:"redact"`
 	// creators - создатели комнаты v12 с бесконечным уровнем (не из content).
 	creators map[string]struct{}
+	// raw - content события m.room.power_levels как есть: из него правила
+	// изменения уровней берут notifications, которых нет в полях выше.
+	raw json.RawMessage
 }
 
 // State — авторизационное состояние комнаты, собранное по auth_events.
+//
+// Allow-список restricted join_rules здесь не нужен: по спеке auth rules
+// требуют join_authorised_via_users_server, а членство вступающего в
+// allow-комнатах проверяет сервер, который подписывает такой join.
 type State struct {
 	Create      *Event
 	PowerLevels *powerLevels
 	JoinRules   string
-	// JoinRulesAllow — комнаты из allow-списка restricted join_rules.
-	JoinRulesAllow []string
 	// ThirdPartyInvites — content m.room.third_party_invite по токену (state_key).
 	// Нужны публичные ключи, которыми подписан third_party_invite приглашения.
 	ThirdPartyInvites map[string]json.RawMessage
-	// AllowMemberships — членство вступающего в комнатах allow-списка
-	// (roomID → membership). Заполняет вызывающая сторона: auth не ходит в БД.
-	AllowMemberships map[string]string
-	Members          map[string]string // userID → membership
+	Members           map[string]string // userID → membership
 }
 
 // BuildState собирает состояние из auth_events (последние события по типу/ключу).
@@ -88,6 +90,7 @@ func BuildState(events []Event) (State, error) {
 				return State{}, ErrBadEvent
 			}
 
+			levels.raw = ev.Content
 			state.PowerLevels = &levels
 		case "m.room.third_party_invite":
 			if ev.StateKey == nil {
@@ -152,6 +155,11 @@ func ValidateAuthEvents(ev Event, authEvents []Event) error {
 
 	seen := make(map[string]struct{}, len(authEvents))
 
+	// Спека, правило 2.a: два auth-события с одной парой (type, state_key) -
+	// отказ. BuildState берет последнее из них, и отправитель мог сослаться на
+	// старые power_levels рядом с текущими.
+	seenKeys := make(map[[2]string]struct{}, len(authEvents))
+
 	var hasCreate bool
 
 	for i := range authEvents {
@@ -164,6 +172,18 @@ func ValidateAuthEvents(ev Event, authEvents []Event) error {
 
 			seen[authEvent.EventID] = struct{}{}
 		}
+
+		stateKey := ""
+		if authEvent.StateKey != nil {
+			stateKey = *authEvent.StateKey
+		}
+
+		key := [2]string{authEvent.Type, stateKey}
+		if _, dup := seenKeys[key]; dup {
+			return fmt.Errorf("%w: duplicate auth_events for (%s, %q)", ErrUnauthorized, authEvent.Type, stateKey)
+		}
+
+		seenKeys[key] = struct{}{}
 
 		if authEvent.RoomID != ev.RoomID {
 			return fmt.Errorf("%w: auth_event %s from another room", ErrUnauthorized, authEvent.EventID)
@@ -307,7 +327,7 @@ func Check(ev Event, state State) error {
 			return fmt.Errorf("%w: power level %d < %d for power_levels", ErrUnauthorized, senderLevel, required)
 		}
 
-		return validatePowerLevelsContent(ev, levels, senderLevel)
+		return validatePowerLevelsContent(ev, levels, senderLevel, state.PowerLevels != nil)
 	case "m.room.third_party_invite":
 		if state.Members[ev.Sender] != "join" {
 			return fmt.Errorf("%w: sender is not joined", ErrUnauthorized)
@@ -316,15 +336,11 @@ func Check(ev Event, state State) error {
 		// По спеке третьесторонний invite создаёт участник с invite-уровнем,
 		// а не с state_default.
 		return requireLevel(senderLevel, levels.invite(), "m.room.third_party_invite")
-	case "m.room.redaction":
-		if state.Members[ev.Sender] != "join" {
-			return fmt.Errorf("%w: sender is not joined", ErrUnauthorized)
-		}
-
-		// Redaction требует redact-уровня (правило спеки v10/v11); исключение для
-		// автора самого события проверяется при применении, здесь его не знаем.
-		return requireLevel(senderLevel, levels.redactLevel(), "redaction")
 	default:
+		// m.room.redaction идет сюда же: с комнат v3 правило redact-уровня не
+		// входит в auth rules, нужен только уровень отправки. «Свое событие или
+		// redact-уровень» проверяется при применении (store.applyRedactionTx,
+		// core.RoomService.Redact), как recheck_redaction в Synapse.
 		if state.Members[ev.Sender] != "join" {
 			return fmt.Errorf("%w: sender is not joined", ErrUnauthorized)
 		}
@@ -345,6 +361,12 @@ func Check(ev Event, state State) error {
 
 		if senderLevel < required {
 			return fmt.Errorf("%w: power level %d < %d for %s", ErrUnauthorized, senderLevel, required, ev.Type)
+		}
+
+		// Спека: state_key, начинающийся с «@», принадлежит этому пользователю -
+		// чужое такое состояние менять нельзя.
+		if ev.StateKey != nil && strings.HasPrefix(*ev.StateKey, "@") && *ev.StateKey != ev.Sender {
+			return fmt.Errorf("%w: state_key %q belongs to another user", ErrUnauthorized, *ev.StateKey)
 		}
 
 		return nil
@@ -453,8 +475,10 @@ func checkMembership(ev Event, state State, levels *powerLevels, senderLevel int
 			return nil
 		}
 
-		// Создатель комнаты может войти сразу после m.room.create (join до появления invite).
-		if state.Create != nil && creatorOf(state.Create) == target {
+		// Создатель входит без приглашения только первым событием после
+		// m.room.create (единственное prev_event - create). Иначе выгнанный или
+		// вышедший создатель возвращался в invite-only комнату когда угодно.
+		if creatorFirstJoin(ev, state, target) {
 			return nil
 		}
 
@@ -474,36 +498,43 @@ func checkMembership(ev Event, state State, levels *powerLevels, senderLevel int
 		return fmt.Errorf("%w: join requires invite", ErrUnauthorized)
 	case "leave":
 		if joining {
-			// Забаненный не может снять с себя бан выходом: leave не должен
-			// перезаписывать ban.
-			if state.Members[target] == "ban" {
-				return fmt.Errorf("%w: banned user cannot leave the ban", ErrUnauthorized)
+			// Свой leave - только из invite, join или knock: забаненный не снимает
+			// бан выходом, а выход без членства ничего не значит (спека 4.e.i).
+			switch state.Members[target] {
+			case "invite", "join", "knock":
+				return nil
 			}
 
-			return nil
+			return fmt.Errorf("%w: cannot leave in state %q", ErrUnauthorized, state.Members[target])
 		}
 
-		// Кик: цель должна быть в комнате, порог — kick. Снятие бана — порог ban,
-		// и цель обязана быть забаненной (иначе это не unban). Во всех случаях
-		// отправитель обязан быть СТРОГО выше цели: иначе равный по уровню
-		// участник выкидывает другого (спека v10).
-		switch state.Members[target] {
-		case "join", "invite", "knock":
-			if err := requireLevel(senderLevel, levels.kick(), "leave (kick) for another user"); err != nil {
-				return err
-			}
+		// Кик и снятие бана делает только участник комнаты (спека 4.e.ii).
+		if state.Members[ev.Sender] != "join" {
+			return fmt.Errorf("%w: sender is not joined", ErrUnauthorized)
+		}
 
-			return requireHigher(senderLevel, levels.level(target), "kick")
-		case "ban":
+		// Снятие бана - еще и порог ban (4.e.iii).
+		if state.Members[target] == "ban" {
 			if err := requireLevel(senderLevel, levels.banDuration(), "unban"); err != nil {
 				return err
 			}
-
-			return requireHigher(senderLevel, levels.level(target), "unban")
-		default:
-			return fmt.Errorf("%w: kick of absent user", ErrUnauthorized)
 		}
+
+		// Порог kick и отправитель СТРОГО выше цели при любом текущем членстве
+		// цели, в том числе leave или его отсутствии (4.e.iv): иначе равный по
+		// уровню участник выкидывает другого.
+		if err := requireLevel(senderLevel, levels.kick(), "leave (kick) for another user"); err != nil {
+			return err
+		}
+
+		return requireHigher(senderLevel, levels.level(target), "kick")
 	case "ban":
+		// Банит только участник комнаты (спека 4.f.i): иначе вышедший бывший
+		// модератор, чей уровень остался в power_levels, банил бы участников.
+		if state.Members[ev.Sender] != "join" {
+			return fmt.Errorf("%w: sender is not joined", ErrUnauthorized)
+		}
+
 		if err := requireLevel(senderLevel, levels.banDuration(), "ban"); err != nil {
 			return err
 		}
@@ -517,7 +548,13 @@ func checkMembership(ev Event, state State, levels *powerLevels, senderLevel int
 			return fmt.Errorf("%w: knock is not allowed by join rules", ErrUnauthorized)
 		}
 
-		if state.Members[target] == "ban" || state.Members[target] == "join" {
+		// Стучаться можно только за себя (спека 4.g.ii).
+		if !joining {
+			return fmt.Errorf("%w: cannot knock for another user", ErrUnauthorized)
+		}
+
+		switch state.Members[target] {
+		case "ban", "invite", "join":
 			return fmt.Errorf("%w: cannot knock in state %q", ErrUnauthorized, state.Members[target])
 		}
 
@@ -554,20 +591,32 @@ func federated(state State, ev Event) bool {
 	return domain(ev.Sender) == domain(ev.RoomID)
 }
 
-// checkRestrictedJoin проверяет вход в restricted-комнату.
-//
-// Вход разрешён, если вступающий состоит в одной из комнат allow-списка
-// (membership проверяет вызывающая сторона и кладёт в State.AllowMemberships).
-// Иначе нужен join_authorised_via_users_server: этот пользователь должен быть в
-// комнате и иметь уровень не ниже invite. Без обоих restricted-комната открыта
-// всем.
-func checkRestrictedJoin(ev Event, state State, levels *powerLevels, target string) error {
-	for _, allowRoom := range state.JoinRulesAllow {
-		if state.AllowMemberships[allowRoom] == "join" {
-			return nil
-		}
+// creatorFirstJoin - join создателя комнаты сразу после m.room.create: его
+// единственное prev_event - create (спека 4.c.i, Synapse
+// _is_membership_change_allowed).
+func creatorFirstJoin(ev Event, state State, target string) bool {
+	if state.Create == nil || creatorOf(state.Create) != target || len(ev.Prev) != 1 {
+		return false
 	}
 
+	createID := state.Create.EventID
+	if createID == "" && IsCreateHashRoomID(ev.RoomID) {
+		// v12: event_id create - room_id с «$» вместо «!» (MSC4291).
+		createID = "$" + ev.RoomID[1:]
+	}
+
+	return createID != "" && ev.Prev[0] == createID
+}
+
+// checkRestrictedJoin проверяет вход в restricted-комнату того, кто еще не
+// joined и не приглашен.
+//
+// По спеке (4.c.v) нужен join_authorised_via_users_server: этот пользователь
+// должен быть в комнате и иметь уровень не ниже invite. Членство вступающего в
+// комнатах allow-списка auth rules не проверяют: это делает сервер
+// авторизующего, прежде чем подписать join (make_join/send_join или локальный
+// join).
+func checkRestrictedJoin(ev Event, state State, levels *powerLevels, target string) error {
 	var content struct {
 		Authorised string `json:"join_authorised_via_users_server"`
 	}
@@ -619,12 +668,10 @@ func checkInvite(ev Event, state State, levels *powerLevels, senderLevel int, ta
 		return fmt.Errorf("%w: cannot invite banned user", ErrUnauthorized)
 	case "join":
 		return fmt.Errorf("%w: user already joined", ErrUnauthorized)
-	case "invite":
-		// Повторный invite уже приглашённого — идемпотентен и разрешён
-		// безусловно (как в Synapse): уровень проверять не нужно.
-		return nil
 	}
 
+	// Повторный invite уже приглашенного проверяется так же: спека и Synapse
+	// отвергают только joined и забаненных, а invite-уровень нужен всегда.
 	if err := requireLevel(senderLevel, levels.invite(), "invite"); err != nil {
 		return err
 	}
@@ -703,24 +750,6 @@ func (p *powerLevels) invite() int {
 	return 0
 }
 
-func (p *powerLevels) inviteLevel() int { return p.invite() }
-
-func (p *powerLevels) redactLevel() int {
-	if p.Redact != nil {
-		return *p.Redact
-	}
-
-	return 50
-}
-
-func (p *powerLevels) usersDefault() int {
-	if p.UsersDefault != nil {
-		return *p.UsersDefault
-	}
-
-	return 0
-}
-
 func (p *powerLevels) banDuration() int {
 	if p.Ban != nil {
 		return *p.Ban
@@ -755,7 +784,7 @@ func domain(id string) string {
 // validatePowerLevelsContent проверяет правила спеки для события m.room.power_levels:
 // значения — целые числа, ключи users — валидные user_id, и никто не может выдать
 // уровень выше своего или изменить уровень участника не ниже своего.
-func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int) error {
+func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int, hasPrevious bool) error {
 	var body struct {
 		Ban           *json.Number           `json:"ban"`
 		Kick          *json.Number           `json:"kick"`
@@ -814,6 +843,20 @@ func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int)
 		}
 	}
 
+	// Значения users и events - целые числа (спека 9.ii-iii): json.Number
+	// принимает и строку "50", а с такими power_levels комната потом не
+	// собирается (BuildState).
+	for _, section := range []string{"users", "events"} {
+		if err := requireIntegerValues(raw[section], section); err != nil {
+			return err
+		}
+	}
+
+	next := levelValues{
+		scalars: map[string]*int64{}, users: map[string]int64{}, events: map[string]int64{},
+		notifications: notificationLevels(raw["notifications"]),
+	}
+
 	scalars := map[string]*json.Number{
 		"ban": body.Ban, "kick": body.Kick, "redact": body.Redact, "invite": body.Invite,
 		"events_default": body.EventsDefault, "state_default": body.StateDefault,
@@ -830,18 +873,7 @@ func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int)
 			return fmt.Errorf("%w: power_levels.%s is not an integer", ErrBadEvent, field)
 		}
 
-		old := current.scalar(field)
-
-		if number != int64(old) && int(number) > senderLevel {
-			return fmt.Errorf("%w: cannot set %s to %d above own level %d",
-				ErrUnauthorized, field, number, senderLevel)
-		}
-
-		// Спека: менять значение, которое выше уровня отправителя, нельзя.
-		if number != int64(old) && old > senderLevel {
-			return fmt.Errorf("%w: cannot change %s from %d above own level %d",
-				ErrUnauthorized, field, old, senderLevel)
-		}
+		next.scalars[field] = &number
 	}
 
 	for userID, value := range body.Users {
@@ -859,40 +891,7 @@ func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int)
 			return fmt.Errorf("%w: power_levels.users level is not an integer", ErrBadEvent)
 		}
 
-		old := current.level(userID)
-
-		if int(number) == old {
-			continue
-		}
-
-		if int(number) > senderLevel || old > senderLevel {
-			return fmt.Errorf("%w: cannot change level of %s (%d -> %d) at sender level %d",
-				ErrUnauthorized, userID, old, number, senderLevel)
-		}
-
-		// Спека: уровень другого участника, равный своему, менять нельзя (только
-		// явную запись users, как Synapse).
-		if explicit, ok := current.Users[userID]; ok && userID != ev.Sender && explicit == senderLevel {
-			return fmt.Errorf("%w: cannot change level of %s equal to own level %d",
-				ErrUnauthorized, userID, senderLevel)
-		}
-	}
-
-	// Удаление записи users - тоже изменение: тех, кто выше или наравне (кроме
-	// себя), убрать нельзя (спека, как Synapse _check_power_levels).
-	for userID, old := range current.Users {
-		if _, kept := body.Users[userID]; kept {
-			continue
-		}
-
-		if _, creator := current.creators[userID]; creator {
-			continue
-		}
-
-		if old > senderLevel || (userID != ev.Sender && old == senderLevel) {
-			return fmt.Errorf("%w: cannot remove level of %s (%d) at sender level %d",
-				ErrUnauthorized, userID, old, senderLevel)
-		}
+		next.users[userID] = number
 	}
 
 	for eventType, value := range body.Events {
@@ -901,41 +900,194 @@ func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int)
 			return fmt.Errorf("%w: power_levels.events level is not an integer", ErrBadEvent)
 		}
 
-		old := current.eventsDefault()
+		next.events[eventType] = number
+	}
 
-		if custom, ok := current.Events[eventType]; ok {
-			old = custom
+	// Спека 9.iv: первые power_levels комнаты ограничены только форматом.
+	if !hasPrevious {
+		return nil
+	}
+
+	old := current.values()
+
+	// v12: записи создателей в users не действуют (их уровень бесконечен) -
+	// убрать такую запись можно.
+	for creator := range current.creators {
+		delete(old.users, creator)
+	}
+
+	return checkLevelChanges(ev.Sender, int64(senderLevel), old, next)
+}
+
+// levelValues - уровни из content m.room.power_levels так, как они записаны:
+// ключа нет - нет и значения (дефолт не подставляется), как в Synapse
+// _check_power_levels.
+type levelValues struct {
+	scalars       map[string]*int64
+	users         map[string]int64
+	events        map[string]int64
+	notifications map[string]int64
+}
+
+// values - записанные уровни текущих power_levels: скаляры-указатели и карты
+// users/events разобраны из content без подстановки дефолтов; notifications
+// берутся из исходного content (нечисловые значения пропускаются).
+func (p *powerLevels) values() levelValues {
+	scalar := func(value *int) *int64 {
+		if value == nil {
+			return nil
 		}
 
-		if int(number) != old && int(number) > senderLevel {
-			return fmt.Errorf("%w: cannot require %d for %s above own level %d",
-				ErrUnauthorized, number, eventType, senderLevel)
+		converted := int64(*value)
+
+		return &converted
+	}
+
+	out := levelValues{
+		scalars: map[string]*int64{
+			"ban": scalar(p.Ban), "kick": scalar(p.Kick), "redact": scalar(p.Redact), "invite": scalar(p.Invite),
+			"events_default": scalar(p.EventsDefault), "state_default": scalar(p.StateDefault),
+			"users_default": scalar(p.UsersDefault),
+		},
+		users:  make(map[string]int64, len(p.Users)),
+		events: make(map[string]int64, len(p.Events)),
+	}
+
+	for userID, level := range p.Users {
+		out.users[userID] = int64(level)
+	}
+
+	for eventType, level := range p.Events {
+		out.events[eventType] = int64(level)
+	}
+
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(p.raw, &raw) == nil {
+		out.notifications = notificationLevels(raw["notifications"])
+	}
+
+	return out
+}
+
+// notificationLevels - целочисленные значения объекта notifications.
+func notificationLevels(raw json.RawMessage) map[string]int64 {
+	var values map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &values) != nil {
+		return nil
+	}
+
+	out := make(map[string]int64, len(values))
+
+	for key, value := range values {
+		var number int64
+		if json.Unmarshal(value, &number) == nil {
+			out[key] = number
+		}
+	}
+
+	return out
+}
+
+// requireIntegerValues - значения объекта section (users, events) записаны
+// числами, а не строками.
+func requireIntegerValues(raw json.RawMessage, section string) error {
+	if len(raw) == 0 {
+		return nil
+	}
+
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return fmt.Errorf("%w: power_levels.%s must be an object", ErrBadEvent, section)
+	}
+
+	for key, value := range values {
+		var number int64
+		if err := json.Unmarshal(value, &number); err != nil {
+			return fmt.Errorf("%w: power_levels.%s.%s must be an integer", ErrBadEvent, section, key)
 		}
 	}
 
 	return nil
 }
 
-// scalar — текущее значение скалярного уровня по имени поля.
-func (p *powerLevels) scalar(field string) int {
-	switch field {
-	case "ban":
-		return p.banDuration()
-	case "kick":
-		return p.kick()
-	case "redact":
-		return p.redactLevel()
-	case "invite":
-		return p.inviteLevel()
-	case "events_default":
-		return p.eventsDefault()
-	case "state_default":
-		return p.stateDefault()
-	case "users_default":
-		return p.usersDefault()
+// checkLevelChanges - правила изменения уровней (спека 9.v-ix, Synapse
+// _check_power_levels): добавленное, измененное или удаленное значение не может
+// быть выше уровня отправителя ни до, ни после изменения; чужую запись users,
+// равную уровню отправителя, менять и удалять нельзя.
+func checkLevelChanges(sender string, senderLevel int64, old, next levelValues) error {
+	for field, oldValue := range old.scalars {
+		if err := checkLevelChange(field, oldValue, next.scalars[field], senderLevel); err != nil {
+			return err
+		}
 	}
 
-	return 0
+	sections := []struct {
+		name      string
+		old, next map[string]int64
+	}{
+		{"events", old.events, next.events},
+		{"notifications", old.notifications, next.notifications},
+		{"users", old.users, next.users},
+	}
+
+	for _, section := range sections {
+		keys := make(map[string]struct{}, len(section.old)+len(section.next))
+		for key := range section.old {
+			keys[key] = struct{}{}
+		}
+
+		for key := range section.next {
+			keys[key] = struct{}{}
+		}
+
+		for key := range keys {
+			oldValue, hadOld := section.old[key]
+			newValue, hasNew := section.next[key]
+
+			if hadOld && hasNew && oldValue == newValue {
+				continue
+			}
+
+			if section.name == "users" && key != sender && hadOld && oldValue == senderLevel {
+				return fmt.Errorf("%w: cannot change level of %s equal to own level %d",
+					ErrUnauthorized, key, senderLevel)
+			}
+
+			var oldPtr, newPtr *int64
+			if hadOld {
+				oldPtr = &oldValue
+			}
+
+			if hasNew {
+				newPtr = &newValue
+			}
+
+			if err := checkLevelChange(section.name+"."+key, oldPtr, newPtr, senderLevel); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// checkLevelChange - одно значение power_levels: если оно меняется, ни старое,
+// ни новое не может быть выше уровня отправителя.
+func checkLevelChange(field string, oldValue, newValue *int64, senderLevel int64) error {
+	switch {
+	case oldValue == nil && newValue == nil:
+		return nil
+	case oldValue != nil && newValue != nil && *oldValue == *newValue:
+		return nil
+	case oldValue != nil && *oldValue > senderLevel:
+		return fmt.Errorf("%w: cannot change %s from %d above own level %d",
+			ErrUnauthorized, field, *oldValue, senderLevel)
+	case newValue != nil && *newValue > senderLevel:
+		return fmt.Errorf("%w: cannot set %s to %d above own level %d",
+			ErrUnauthorized, field, *newValue, senderLevel)
+	}
+
+	return nil
 }
 
 // thirdPartyInvite достаёт блок third_party_invite из content, если он есть.
