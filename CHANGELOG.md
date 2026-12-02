@@ -5,6 +5,42 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.3 - 2026-12-02
+
+Patch release on the Synapse 1.165 baseline: fixes from a review of `/sync`, sliding sync,
+state resolution, the federation queue and the migration tools.
+
+- `/sync` and sliding sync: changing a display name or avatar no longer makes every joined
+  room look newly joined (a full timeline reload in Element, `initial` rooms in Element X).
+  The join position is now kept on join→join, which also fixes push notification
+  candidates and device-list changes after a profile change.
+- To-device messages are deleted only after the client confirms them with the token of
+  its next request, as in Synapse. Before, a response lost by a proxy or mobile network
+  lost the `m.room_key` it carried. Two concurrent `/sync` requests of one device no longer
+  receive the same to-device batch.
+- The `/sync` timeline window is bounded in SQL by the response position. Events written
+  while a response was built no longer push older events out of the window with
+  `limited` left `false`.
+- A database error while reading the sync position now returns a 500. Before, it issued a
+  `next_batch` at position 0, and the next `/sync` started over.
+- Long-poll `/sync` and sliding sync subscribe for wake-ups before the last position check.
+  An event written in between no longer waits for the whole timeout.
+- Room state at a stream position excludes rejected and soft-failed federation events. When
+  state resolution removes a member key, the user's membership is removed too. Events of a
+  federation batch are applied parents first, instead of by their claimed depth.
+- Federation queue: a new event wakes the sender right after its transaction commits
+  (PostgreSQL `LISTEN/NOTIFY`). Before, every outgoing event waited for a 5-second poll.
+  Error text stored for a failed delivery is valid UTF-8 without NUL bytes, so a failing
+  destination now reaches dead-letter instead of being retried forever.
+- Migration tools:
+  - `syngo-export` marks rejected and soft-failed events, and auth-chain outliers outside
+    the current state, so a re-import keeps them out of the timeline.
+  - `syngo-import` keeps who sent a membership event (kicks, inviters).
+  - With `-server-name`, `syngo-import` keeps local users' data that mentions rooms or senders
+    of other servers, such as key backups of federated rooms and invites from remote users.
+  - `syngo-import` refuses media without `-server-name` instead of writing `mxc:///` URIs.
+  - The per-type counts in the import report no longer go negative.
+
 ## v1.165.2 - 2026-12-01
 
 Patch release on the Synapse 1.165 baseline: federation fix for membership events.
