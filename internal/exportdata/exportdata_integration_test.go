@@ -499,3 +499,73 @@ func TestExportFlagsExcludedEvents(t *testing.T) {
 		}
 	}
 }
+
+// TestExportStateGroupsRoundTrip — syngo-export выгружает группы состояния
+// syngo (снимок и дельту) и связи событий с ними в формате syngo-synapse-export;
+// импорт восстанавливает их с теми же id, основой и длиной цепочки.
+func TestExportStateGroupsRoundTrip(t *testing.T) {
+	src := freshDB(t)
+	ctx := context.Background()
+
+	const roomID = "!groups:test.local"
+
+	seed := func(db *store.DB) {
+		t.Helper()
+
+		if _, err := db.Pool().Exec(ctx, `INSERT INTO rooms (room_id, creator) VALUES ($1, '@a:test.local')`, roomID); err != nil {
+			t.Fatalf("room: %v", err)
+		}
+	}
+
+	seed(src)
+
+	for _, stmt := range []string{
+		`INSERT INTO events (event_id, room_id, type, sender, state_key, content, depth, origin_server_ts, origin, stream_ordering)
+		 VALUES ('$create', '` + roomID + `', 'm.room.create', '@a:test.local', '', '{}', 1, 1, 'test.local', 1),
+		        ('$topic', '` + roomID + `', 'm.room.topic', '@a:test.local', '', '{}', 2, 2, 'test.local', 2)`,
+		`INSERT INTO state_groups (id, room_id, prev_group, chain_len) VALUES (7, '` + roomID + `', NULL, 0), (8, '` + roomID + `', 7, 1)`,
+		`INSERT INTO state_group_entries (state_group, type, state_key, event_id)
+		 VALUES (7, 'm.room.create', '', '$create'), (8, 'm.room.topic', '', '$topic')`,
+		`INSERT INTO event_state_groups (event_id, room_id, state_group) VALUES ('$create', '` + roomID + `', 7), ('$topic', '` + roomID + `', 8)`,
+	} {
+		if _, err := src.Pool().Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+
+	var dump bytes.Buffer
+
+	report, err := exportdata.New(src.Pool(), exportdata.Options{BatchSize: 5}).Run(ctx, &dump)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if report.StateGroups != 2 || !strings.Contains(dump.String(), `"state_groups":2`) {
+		t.Fatalf("выгружено групп %d; манифест: %s", report.StateGroups, dump.String())
+	}
+
+	dst := freshDB(t)
+	seed(dst)
+
+	imported, err := importevents.New(importevents.NewStoreWriter(dst), importevents.Options{BatchSize: 5, ProgressEvery: -1}).
+		Import(ctx, strings.NewReader(dump.String()))
+	if err != nil {
+		t.Fatalf("import: %v\n%s", err, imported.Text())
+	}
+
+	var groups string
+	if err := dst.Pool().QueryRow(ctx, `
+		SELECT string_agg(g.id || ':' || coalesce(g.prev_group, 0) || ':' || g.chain_len || ':' ||
+		                  (SELECT string_agg(x.type || '=' || x.event_id, ',' ORDER BY x.type) FROM state_group_entries x WHERE x.state_group = g.id),
+		                  ' ' ORDER BY g.id)
+		       || ' | ' ||
+		       (SELECT string_agg(event_id || '=' || state_group, ',' ORDER BY event_id) FROM event_state_groups)
+		FROM state_groups g`).Scan(&groups); err != nil {
+		t.Fatalf("группы после импорта: %v", err)
+	}
+
+	want := "7:0:0:m.room.create=$create 8:7:1:m.room.topic=$topic | $create=7,$topic=8"
+	if groups != want {
+		t.Fatalf("группы после импорта: %q, ожидали %q", groups, want)
+	}
+}

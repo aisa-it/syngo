@@ -41,10 +41,22 @@ type Record struct {
 	// входят в timeline и состояние.
 	RejectedReason *string `json:"rejected_reason"`
 	SoftFailed     bool    `json:"soft_failed"`
+	// StateGroup - у события: группа состояния после него (event_to_state_groups
+	// Synapse); у строки kind=state_group - сама группа.
+	StateGroup *int64 `json:"state_group"`
+	// PrevGroup, Entries - строка kind=state_group: группа-основа дельты и
+	// записи [type, state_key, event_id] (у дельты - только отличия от основы).
+	PrevGroup *int64      `json:"prev_group"`
+	Entries   [][3]string `json:"entries"`
 }
 
 // Строки kind=state - текущее состояние комнаты (current_state_events Synapse):
 // room_id, type, state_key, event_id. Строки одной комнаты идут подряд.
+
+// Строки kind=state_group - группы состояния источника (state_groups,
+// state_group_edges, state_groups_state Synapse) до событий: room_id,
+// state_group, prev_group, entries. Записи большой группы идут несколькими
+// строками подряд с тем же state_group.
 
 // Manifest - последняя строка дампа syngo-synapse-export (kind=manifest): сколько
 // событий выгружено. Без нее оборванная выгрузка неотличима от полной.
@@ -56,7 +68,9 @@ type Manifest struct {
 	NullStream int64  `json:"null_stream"`
 	Rooms      int64  `json:"rooms"`
 	StateRows  int64  `json:"state_rows"`
-	ExportedAt string `json:"exported_at"`
+	// StateGroups - выгружено групп состояния (0 - дамп без групп).
+	StateGroups int64  `json:"state_groups,omitempty"`
+	ExportedAt  string `json:"exported_at"`
 }
 
 // EventRefs - prev_events/auth_events. В комнатах v1 и v2 ссылка - пара
@@ -181,6 +195,36 @@ type RowErrorClassifier interface {
 	IsRowError(err error) bool
 }
 
+// StateGroupEntry - запись группы состояния.
+type StateGroupEntry struct {
+	Type     string
+	StateKey string
+	EventID  string
+}
+
+// StateGroup - группа состояния источника (или часть записей большой группы).
+type StateGroup struct {
+	ID        int64
+	RoomID    string
+	PrevGroup int64 // 0 - снимок
+	Entries   []StateGroupEntry
+}
+
+// StateGroupWriter - необязательная возможность писателя: группы состояния
+// источника. С ними состояние на позиции импортированной истории (начало
+// окна /sync, выход из комнаты) берется из группы, как у Synapse, а не
+// эвристикой по ключу.
+type StateGroupWriter interface {
+	// InsertStateGroups пишет группы идемпотентно и возвращает отложенные
+	// ссылки на основу (id -> prev_group), если основа еще не записана.
+	InsertStateGroups(ctx context.Context, groups []StateGroup) (map[int64]int64, error)
+	// FinishStateGroups проставляет отложенные ссылки, удаляет группы с
+	// неизвестной основой (их дельта неполна) вместе с потомками и связями
+	// событий, считает длины цепочек и подтягивает sequence. Возвращает число
+	// групп и удаленных битых групп.
+	FinishStateGroups(ctx context.Context, pending map[int64]int64) (groups, broken int64, err error)
+}
+
 // Event — событие в терминах хранилища.
 type Event struct {
 	EventID        string
@@ -209,6 +253,8 @@ type Event struct {
 	// send_join) - входят и пишутся в events с outlier.
 	Excluded       string
 	RejectedReason *string
+	// StateGroup - группа состояния после события у источника; 0 - нет.
+	StateGroup int64
 }
 
 // Options — параметры импорта.
@@ -256,9 +302,13 @@ type Report struct {
 	Redacted int64
 	// Receipts - отметок прочтения, получивших позицию события.
 	Receipts int64
-	ByType   map[string]int64
-	Errors   []string
-	RSSBytes int64
+	// StateGroups - групп состояния в БД после импорта; StateGroupsBroken -
+	// удалено групп с неизвестной основой (вместе с потомками).
+	StateGroups       int64
+	StateGroupsBroken int64
+	ByType            map[string]int64
+	Errors            []string
+	RSSBytes          int64
 	// Manifest - манифест дампа, если он был в конце файла.
 	Manifest *Manifest
 }
@@ -322,6 +372,15 @@ type Session struct {
 	stateRows []StateRow
 	stateLast int64 // номер последней строки состояния текущей комнаты
 	stateDone map[string]struct{}
+
+	// Группы состояния: пачка к записи, ее записи, групп прочитано (разных
+	// state_group, включая пропущенные по чекпойнту), последняя группа и
+	// отложенные ссылки на основу.
+	groups       []StateGroup
+	groupEntries int
+	groupsRead   int64
+	lastGroup    int64
+	pendingEdges map[int64]int64
 }
 
 // Begin начинает сессию импорта.
@@ -380,6 +439,8 @@ func (s *Session) Line(ctx context.Context, line int64, data []byte) error {
 	case "", "event":
 	case "state":
 		return s.stateLine(ctx, line, raw, &rec)
+	case "state_group":
+		return s.stateGroupLine(ctx, line, raw, &rec)
 	case "manifest":
 		var manifest Manifest
 		if err := json.Unmarshal([]byte(raw), &manifest); err != nil {
@@ -518,6 +579,90 @@ func (s *Session) stateLine(ctx context.Context, line int64, raw string, rec *Re
 	return nil
 }
 
+// stateGroupLine копит строку группы состояния источника в пачку.
+func (s *Session) stateGroupLine(ctx context.Context, line int64, raw string, rec *Record) error {
+	if rec.StateGroup == nil || *rec.StateGroup <= 0 || rec.RoomID == "" {
+		s.bad(line, raw, fmt.Sprintf("строка %d: state_group без state_group/room_id", line))
+
+		return nil
+	}
+
+	id := *rec.StateGroup
+
+	// Записи большой группы идут подряд несколькими строками: группа одна.
+	if id != s.lastGroup {
+		s.groupsRead++
+		s.lastGroup = id
+	}
+
+	if line <= s.im.opts.ResumeAfterLine {
+		return nil
+	}
+
+	if _, ok := s.im.writer.(StateGroupWriter); !ok {
+		return nil
+	}
+
+	if err := s.loadRooms(ctx); err != nil {
+		return err
+	}
+
+	if _, ok := s.rooms[rec.RoomID]; !ok {
+		s.bad(line, raw, fmt.Sprintf("строка %d: группа %d: комната %s не импортирована", line, id, rec.RoomID))
+
+		return nil
+	}
+
+	group := StateGroup{ID: id, RoomID: rec.RoomID, Entries: make([]StateGroupEntry, 0, len(rec.Entries))}
+	if rec.PrevGroup != nil {
+		group.PrevGroup = *rec.PrevGroup
+	}
+
+	for _, entry := range rec.Entries {
+		group.Entries = append(group.Entries, StateGroupEntry{Type: entry[0], StateKey: entry[1], EventID: entry[2]})
+	}
+
+	s.groups = append(s.groups, group)
+	s.groupEntries += len(group.Entries) + 1
+
+	if len(s.groups) >= s.im.opts.BatchSize || s.groupEntries >= 50_000 {
+		return s.flushStateGroups(ctx)
+	}
+
+	return nil
+}
+
+// flushStateGroups пишет накопленные группы состояния.
+func (s *Session) flushStateGroups(ctx context.Context) error {
+	if len(s.groups) == 0 {
+		return nil
+	}
+
+	writer, ok := s.im.writer.(StateGroupWriter)
+	if !ok {
+		s.groups, s.groupEntries = s.groups[:0], 0
+
+		return nil
+	}
+
+	pending, err := writer.InsertStateGroups(ctx, s.groups)
+	if err != nil {
+		return fmt.Errorf("import events: группы состояния до строки %d: %w", s.line, err)
+	}
+
+	for id, prev := range pending {
+		if s.pendingEdges == nil {
+			s.pendingEdges = map[int64]int64{}
+		}
+
+		s.pendingEdges[id] = prev
+	}
+
+	s.groups, s.groupEntries = s.groups[:0], 0
+
+	return nil
+}
+
 // flushState заменяет состояние текущей комнаты строками источника.
 func (s *Session) flushState(ctx context.Context) error {
 	if s.stateRoom == "" {
@@ -566,6 +711,11 @@ func (s *Session) flushState(ctx context.Context) error {
 // Flush пишет накопленную пачку. syngo-import вызывает его перед строками
 // других kind: membership ссылается на события (FK).
 func (s *Session) Flush(ctx context.Context) error {
+	// Группы - до событий: связи событий с группами ссылаются на них.
+	if err := s.flushStateGroups(ctx); err != nil {
+		return err
+	}
+
 	if err := s.flushBatch(ctx); err != nil {
 		return err
 	}
@@ -704,6 +854,15 @@ func (s *Session) Finish(ctx context.Context) (Report, error) {
 		s.report.Receipts = positioned
 	}
 
+	if writer, ok := s.im.writer.(StateGroupWriter); ok && s.groupsRead > 0 {
+		groups, broken, err := writer.FinishStateGroups(ctx, s.pendingEdges)
+		if err != nil {
+			return s.report, fmt.Errorf("import events: группы состояния: %w", err)
+		}
+
+		s.report.StateGroups, s.report.StateGroupsBroken = groups, broken
+	}
+
 	s.report.FinishedAt = time.Now().UTC()
 	s.report.RSSBytes = s.im.rss()
 
@@ -712,6 +871,8 @@ func (s *Session) Finish(ctx context.Context) (Report, error) {
 		return s.report, fmt.Errorf("%w: в манифесте %d событий, в дампе %d", ErrIncompleteDump, manifest.Events, s.events)
 	case manifest != nil && manifest.StateRows != s.states:
 		return s.report, fmt.Errorf("%w: в манифесте %d строк состояния, в дампе %d", ErrIncompleteDump, manifest.StateRows, s.states)
+	case manifest != nil && manifest.StateGroups != s.groupsRead:
+		return s.report, fmt.Errorf("%w: в манифесте %d групп состояния, в дампе %d", ErrIncompleteDump, manifest.StateGroups, s.groupsRead)
 	case manifest == nil && s.withPDU:
 		return s.report, fmt.Errorf("%w: нет строки kind=manifest в конце дампа syngo-synapse-export", ErrIncompleteDump)
 	}
@@ -809,6 +970,13 @@ func toEvent(rec Record) (Event, error) {
 		ev.Excluded = ExcludedOutlier
 	}
 
+	// Группа после события - только у событий, которые попадают в events:
+	// отклоненные и soft-failed состояния не меняют и лежат в excluded_events.
+	if rec.StateGroup != nil && *rec.StateGroup > 0 &&
+		ev.Excluded != ExcludedRejected && ev.Excluded != ExcludedSoftFailed {
+		ev.StateGroup = *rec.StateGroup
+	}
+
 	return ev, nil
 }
 
@@ -893,7 +1061,8 @@ func (r Report) Text() string {
 		r.Read, r.Inserted, r.Skipped, r.Bad, r.Resumed, float64(r.RSSBytes)/(1<<20))
 	fmt.Fprintf(&b, "excluded: rejected=%d soft_failed=%d outlier=%d; event_id mismatch=%d; redacted=%d\n",
 		r.Excluded[ExcludedRejected], r.Excluded[ExcludedSoftFailed], r.Excluded[ExcludedOutlier], r.IDMismatch, r.Redacted)
-	fmt.Fprintf(&b, "state: rooms=%d rows=%d missing=%d\n", r.StateRooms, r.StateRows, r.StateMissing)
+	fmt.Fprintf(&b, "state: rooms=%d rows=%d missing=%d; state groups=%d broken=%d\n",
+		r.StateRooms, r.StateRows, r.StateMissing, r.StateGroups, r.StateGroupsBroken)
 	fmt.Fprintf(&b, "receipts: positioned=%d\n", r.Receipts)
 
 	if r.Manifest != nil {

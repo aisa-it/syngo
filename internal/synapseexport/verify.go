@@ -62,6 +62,14 @@ type VerifyReport struct {
 	Media         int64
 	MediaDiffs    int64
 	MediaURLCache int64
+	// StateGroupsChecked - в источнике есть группы состояния; StateGroups,
+	// StateGroupLinks - групп и связей событий с группами в Synapse (у событий,
+	// которые попадают в events), Target* - у нас.
+	StateGroupsChecked    bool
+	StateGroups           int64
+	StateGroupLinks       int64
+	TargetStateGroups     int64
+	TargetStateGroupLinks int64
 
 	// Problems - расхождения с примерами; пусто - сверка прошла.
 	Problems []string
@@ -89,6 +97,13 @@ func (r VerifyReport) Text() string {
 		fmt.Fprintf(&b, "media: rows=%d diffs=%d url_cache_skipped=%d\n", r.Media, r.MediaDiffs, r.MediaURLCache)
 	} else {
 		fmt.Fprintf(&b, "media: not checked\n")
+	}
+
+	if r.StateGroupsChecked {
+		fmt.Fprintf(&b, "state groups: synapse=%d syngo=%d; event links: synapse=%d syngo=%d\n",
+			r.StateGroups, r.TargetStateGroups, r.StateGroupLinks, r.TargetStateGroupLinks)
+	} else {
+		fmt.Fprintf(&b, "state groups: not checked\n")
 	}
 
 	if r.OK() {
@@ -184,7 +199,7 @@ func Verify(ctx context.Context, src, dst Querier, opts VerifyOptions) (VerifyRe
 
 	checks := []func(context.Context, Querier, Querier, VerifyOptions) error{
 		report.verifyRooms, report.verifyEvents, report.verifyState, report.verifyRedactions, report.verifyMemberships,
-		report.verifyUsers,
+		report.verifyUsers, report.verifyStateGroups,
 	}
 
 	if !opts.SkipMedia {
@@ -533,3 +548,44 @@ func (c *cursor) next() error {
 }
 
 func (c *cursor) close() { c.rows.Close() }
+
+// verifyStateGroups сверяет группы состояния: число групп и связей событий с
+// группами (у событий, которые попадают в events: отклоненные и soft-failed
+// групп у нас не имеют). Расхождение - группы не импортированы или удалены
+// импортом как битые (основа дельты не выгружена).
+func (r *VerifyReport) verifyStateGroups(ctx context.Context, src, dst Querier, _ VerifyOptions) error {
+	ok, err := hasStateGroups(ctx, src)
+	if err != nil || !ok {
+		return err
+	}
+
+	reason, err := rejectionExpr(ctx, src)
+	if err != nil {
+		return err
+	}
+
+	r.StateGroupsChecked = true
+
+	if err := src.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM state_groups),
+		       (SELECT count(*) FROM event_to_state_groups sg
+		        JOIN events e ON e.event_id = sg.event_id
+		        LEFT JOIN event_json j ON j.event_id = e.event_id
+		        LEFT JOIN rejections rj ON rj.event_id = e.event_id
+		        WHERE `+reason+` IS NULL AND NOT `+softFailedExpr+`)`).
+		Scan(&r.StateGroups, &r.StateGroupLinks); err != nil {
+		return fmt.Errorf("synapseexport: группы состояния Synapse: %w", err)
+	}
+
+	if err := dst.QueryRow(ctx, `SELECT (SELECT count(*) FROM state_groups), (SELECT count(*) FROM event_state_groups)`).
+		Scan(&r.TargetStateGroups, &r.TargetStateGroupLinks); err != nil {
+		return fmt.Errorf("synapseexport: группы состояния syngo: %w", err)
+	}
+
+	if r.StateGroups != r.TargetStateGroups || r.StateGroupLinks != r.TargetStateGroupLinks {
+		r.problem("группы состояния: synapse=%d syngo=%d, связи событий: synapse=%d syngo=%d",
+			r.StateGroups, r.TargetStateGroups, r.StateGroupLinks, r.TargetStateGroupLinks)
+	}
+
+	return nil
+}

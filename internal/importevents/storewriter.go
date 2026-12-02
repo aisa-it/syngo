@@ -63,6 +63,7 @@ func (w StoreWriter) InsertEvents(ctx context.Context, events []Event) (int64, e
 			Hashes:         ev.Hashes,
 			Redacts:        ev.Redacts,
 			Outlier:        ev.Excluded == ExcludedOutlier,
+			StateGroup:     ev.StateGroup,
 		})
 	}
 
@@ -156,4 +157,27 @@ func (w StoreWriter) ExistingRooms(ctx context.Context) (map[string]struct{}, er
 	}
 
 	return rooms, nil
+}
+
+// InsertStateGroups пишет группы состояния источника (StateGroupWriter).
+func (w StoreWriter) InsertStateGroups(ctx context.Context, groups []StateGroup) (map[int64]int64, error) {
+	rows := make([]store.StateGroupRow, len(groups))
+
+	for i := range groups {
+		entries := make([]store.StateGroupEntryRow, len(groups[i].Entries))
+		for j, entry := range groups[i].Entries {
+			entries[j] = store.StateGroupEntryRow{Type: entry.Type, StateKey: entry.StateKey, EventID: entry.EventID}
+		}
+
+		rows[i] = store.StateGroupRow{
+			ID: groups[i].ID, RoomID: groups[i].RoomID, PrevGroup: groups[i].PrevGroup, Entries: entries,
+		}
+	}
+
+	return w.DB.InsertStateGroups(ctx, rows)
+}
+
+// FinishStateGroups завершает импорт групп состояния (StateGroupWriter).
+func (w StoreWriter) FinishStateGroups(ctx context.Context, pending map[int64]int64) (groups, broken int64, err error) {
+	return w.DB.FinishStateGroups(ctx, pending)
 }

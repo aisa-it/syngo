@@ -25,10 +25,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/aisa-it/syngo/internal/synapseexport"
 )
 
 // Options — параметры выгрузки.
@@ -60,6 +63,7 @@ type Report struct {
 	// Restored - удаленных событий, у которых content восстановлен из redactions.
 	Restored    int64
 	StateRows   int64
+	StateGroups int64
 	Receipts    int64
 	Media       int64
 	MediaCopied int64
@@ -104,12 +108,31 @@ func (e *Exporter) Run(ctx context.Context, w io.Writer) (Report, error) {
 		return report, err
 	}
 
+	// Группы состояния - до событий: импорт связывает событие с группой при его
+	// записи. Выгружаются целиком и в инкрементальной выгрузке: импорт групп
+	// идемпотентен, а новые события ссылаются и на старые группы.
+	// Выгрузка идет не одним снимком (syngod может работать): группы - до
+	// максимального id на старте, иначе новая группа разошлась бы с подсчетом.
+	var maxGroup int64
+	if err := e.pool.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM state_groups`).Scan(&maxGroup); err != nil {
+		return report, fmt.Errorf("export state groups: %w", err)
+	}
+
+	groups, err := synapseexport.WriteStateGroups(ctx, e.pool, json.NewEncoder(out), syngoStateGroups(maxGroup), 0, nil)
+	if err != nil {
+		return report, fmt.Errorf("export state groups: %w", err)
+	}
+
+	report.StateGroups = groups
+
 	// События, состояние и манифест - раньше членства: у room_memberships FK на
 	// events, импорт пишет строки в порядке файла.
 	manifest, err := e.writeEvents(ctx, out, &report)
 	if err != nil {
 		return report, err
 	}
+
+	manifest.StateGroups = groups
 
 	if !e.opts.HasAfterStream {
 		if err := e.writeState(ctx, out, &report); err != nil {
@@ -353,6 +376,8 @@ type eventLine struct {
 	Outlier        bool            `json:"outlier,omitempty"`
 	SoftFailed     bool            `json:"soft_failed,omitempty"`
 	RejectedReason *string         `json:"rejected_reason,omitempty"`
+	// StateGroup - группа состояния после события (event_state_groups).
+	StateGroup *int64 `json:"state_group,omitempty"`
 }
 
 // manifestLine - манифест выгрузки (как importevents.Manifest).
@@ -364,7 +389,25 @@ type manifestLine struct {
 	NullStream int64  `json:"null_stream"`
 	Rooms      int64  `json:"rooms"`
 	StateRows  int64  `json:"state_rows"`
-	ExportedAt string `json:"exported_at"`
+	// StateGroups - групп состояния в выгрузке.
+	StateGroups int64  `json:"state_groups,omitempty"`
+	ExportedAt  string `json:"exported_at"`
+}
+
+// syngoStateGroups - группы состояния syngo (state_groups, state_group_entries)
+// с id не больше maxID.
+func syngoStateGroups(maxID int64) synapseexport.StateGroupQueries {
+	bound := strconv.FormatInt(maxID, 10)
+
+	return synapseexport.StateGroupQueries{
+		Count: `SELECT count(*) FROM state_groups WHERE id <= ` + bound,
+		Groups: `
+			SELECT id, room_id, prev_group FROM state_groups
+			WHERE id > $1 AND id <= ` + bound + ` ORDER BY id LIMIT $2`,
+		Entries: `
+			SELECT state_group, type, state_key, event_id FROM state_group_entries
+			WHERE state_group = ANY($1) ORDER BY state_group`,
+	}
 }
 
 func (m *manifestLine) add(line *eventLine, rooms map[string]struct{}) {
@@ -439,7 +482,8 @@ func (e *Exporter) eventBatch(ctx context.Context, last int64, report *Report) (
 	rows, err := e.pool.Query(ctx, `
 		SELECT e.event_id, e.room_id, e.type, e.sender, e.state_key, e.content, e.prev_events, e.auth_events,
 		       e.depth, e.origin_server_ts, e.stream_ordering, coalesce(e.pdu_json, ''), rd.original_content,
-		       e.rejected_reason, e.soft_failed, e.outlier
+		       e.rejected_reason, e.soft_failed, e.outlier,
+		       (SELECT g.state_group FROM event_state_groups g WHERE g.event_id = e.event_id AND NOT g.rejected)
 		FROM events e
 		LEFT JOIN redactions rd ON rd.event_id = e.redacted_by AND rd.redacts = e.event_id
 		WHERE e.stream_ordering > $1
@@ -466,7 +510,7 @@ func (e *Exporter) eventBatch(ctx context.Context, last int64, report *Report) (
 
 		if err := rows.Scan(&line.EventID, &line.RoomID, &line.Type, &line.Sender, &line.StateKey, &content,
 			&line.PrevEvents, &line.AuthEvents, &line.Depth, &line.OriginTS, &stream, &line.JSON, &original,
-			&line.RejectedReason, &softFailed, &outlier); err != nil {
+			&line.RejectedReason, &softFailed, &outlier, &line.StateGroup); err != nil {
 			return nil, fmt.Errorf("export events scan: %w", err)
 		}
 
@@ -759,8 +803,8 @@ func (r Report) Text() string {
 	fmt.Fprintf(&b, "started:  %s\n", r.StartedAt.Format(time.RFC3339))
 	fmt.Fprintf(&b, "finished: %s\n", r.FinishedAt.Format(time.RFC3339))
 	fmt.Fprintf(&b, "duration: %s\n", r.FinishedAt.Sub(r.StartedAt).Round(time.Millisecond))
-	fmt.Fprintf(&b, "users=%d rooms=%d aliases=%d memberships=%d events=%d (excluded=%d restored=%d) state_rows=%d receipts=%d media=%d media_copied=%d media_failed=%d\n",
-		r.Users, r.Rooms, r.Aliases, r.Memberships, r.Events, r.Excluded, r.Restored, r.StateRows,
+	fmt.Fprintf(&b, "users=%d rooms=%d aliases=%d memberships=%d events=%d (excluded=%d restored=%d) state_rows=%d state_groups=%d receipts=%d media=%d media_copied=%d media_failed=%d\n",
+		r.Users, r.Rooms, r.Aliases, r.Memberships, r.Events, r.Excluded, r.Restored, r.StateRows, r.StateGroups,
 		r.Receipts, r.Media, r.MediaCopied, r.MediaFailed)
 
 	return b.String()

@@ -21,6 +21,7 @@
 | Настройки клиента: account_data (в том числе секреты SSSS), комнатная account_data и теги, push rules, pushers, фильтры | `syngo-import` (kind=account_data, push_rule, pusher, filter) |
 | Комнаты (версии 1-12, в том числе v12 с room_id без домена) - все, в которых участвует сервер, включая созданные на других серверах; алиасы своего сервера (в том числе на комнаты других серверов) | `syngo-import` (kind=room, room_alias) |
 | История событий (`event_id`, `stream_ordering`, `depth`, `prev/auth_events`, `content`, исходный PDU с подписями и hashes, `event_auth`) | `syngo-synapse-export` → `syngo-import-events` |
+| Группы состояния (`state_groups`, `state_group_edges`, `state_groups_state`, `event_to_state_groups`): состояние после каждого события, по нему `/sync` отдает состояние в начале окна и на момент выхода из комнаты | `syngo-synapse-export` → `syngo-import-events` (строки `kind=state_group` до событий, `state_group` у событий); группа с невыгруженной основой удаляется вместе со связями (`state groups broken` в отчете, расхождение в `syngo-verify-migration`) |
 | Отклоненные и soft-failed события | `excluded_events`: сохранены, но не видны в `/messages`, `/sync`, поиске и не входят в состояние |
 | Outlier-события (состояние и auth chain из send_join - так Synapse хранит состояние комнат, в которые сервер вошел по федерации) | `events` с `outlier`: не видны в timeline, `/sync` и поиске, но входят в состояние комнаты |
 | Redactions | применяются при импорте: удаленные сообщения скрыты, оригинал - в `redactions` до `-redaction-retention` |
@@ -39,7 +40,7 @@
 | suspended, shadow_banned | аналога в SYNGO нет: переносятся обычными пользователями, число - в отчете импорта |
 | SAML, CAS, JWT-вход | не поддержаны (ADR-0010): перед переключением инсталляции с ними - блокер |
 | Ключи федерации сервера | генерируются заново |
-| `state_groups` | не нужны: текущее состояние берется из `current_state_events`; эвристика `syngo-recompute-state` - только для дампов старого формата |
+| Пересчет состояния | не нужен: текущее состояние берется из `current_state_events`, история - из групп состояния; эвристика `syngo-recompute-state` - только для дампов старого формата |
 | Превью ссылок (`url_cache`), миниатюры, `remote_media_cache` | кеш: превью и миниатюры syngod строит заново по запросу; чужие медиа - федерация вне скоупа |
 
 ## 2. Окно обслуживания

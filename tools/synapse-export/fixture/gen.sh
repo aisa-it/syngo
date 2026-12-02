@@ -109,6 +109,7 @@ TABLES=(users profiles devices access_tokens refresh_tokens e2e_device_keys_json
     e2e_cross_signing_signatures e2e_room_keys_versions e2e_room_keys account_data
     room_account_data room_tags push_rules push_rules_enable pushers user_filters device_inbox
     rooms events event_json rejections redactions room_aliases room_memberships current_state_events
+    state_groups state_group_edges state_groups_state event_to_state_groups
     local_media_repository receipts_linearized)
 ARGS=()
 for table in "${TABLES[@]}"; do ARGS+=(-t "synapse.$table"); done

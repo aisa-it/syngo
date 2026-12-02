@@ -38,6 +38,10 @@ type Options struct {
 	Progress io.Writer
 	// Now - часы для exported_at в манифесте (тесты).
 	Now func() time.Time
+	// StateGroupChunk - записей группы состояния на строку дампа: снимок
+	// состояния большой комнаты не помещается в одну строку (лимит строки
+	// импорта - 16 МБ). По умолчанию 5000.
+	StateGroupChunk int
 }
 
 // EventLine - строка дампа kind=event. Тело события - исходный PDU строкой
@@ -56,7 +60,9 @@ type EventLine struct {
 	RejectedReason *string `json:"rejected_reason,omitempty"`
 	SoftFailed     bool    `json:"soft_failed,omitempty"`
 	FormatVersion  *int64  `json:"format_version,omitempty"`
-	JSON           string  `json:"json"`
+	// StateGroup - группа состояния после события (event_to_state_groups).
+	StateGroup *int64 `json:"state_group,omitempty"`
+	JSON       string `json:"json"`
 }
 
 // ErrSnapshotChanged - число выгруженных событий не совпало с подсчетом в том
@@ -73,6 +79,10 @@ func ExportEvents(ctx context.Context, q Querier, w io.Writer, opts Options) (im
 
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+
+	if opts.StateGroupChunk <= 0 {
+		opts.StateGroupChunk = 5000
 	}
 
 	manifest := importevents.Manifest{Kind: "manifest"}
@@ -98,6 +108,15 @@ func ExportEvents(ctx context.Context, q Querier, w io.Writer, opts Options) (im
 	out := bufio.NewWriterSize(w, 1<<20)
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
+
+	// Группы состояния - до событий: импорт связывает событие с группой при его
+	// записи.
+	groups, err := exportStateGroups(ctx, q, enc, opts)
+	if err != nil {
+		return manifest, err
+	}
+
+	manifest.StateGroups = groups
 
 	var written int64
 
@@ -242,15 +261,299 @@ func eventsQuery(ctx context.Context, q Querier) (string, error) {
 		return "", err
 	}
 
+	groups, err := hasStateGroups(ctx, q)
+	if err != nil {
+		return "", err
+	}
+
+	stateGroup, stateGroupJoin := "NULL::bigint", ""
+	if groups {
+		stateGroup = "sg.state_group"
+		stateGroupJoin = `
+		LEFT JOIN event_to_state_groups sg ON sg.event_id = e.event_id`
+	}
+
 	// json и internal_metadata берутся текстом: приведение к jsonb падает на
 	// \u0000 в content (так раньше терялась вся пачка).
 	return `
 		SELECT e.event_id, e.room_id, e.type, coalesce(e.sender, ''), e.state_key,
 		       coalesce(e.origin_server_ts, 0), e.depth, e.stream_ordering, e.outlier,
-		       ` + reason + `, j.json, j.internal_metadata, j.format_version::bigint
+		       ` + reason + `, j.json, j.internal_metadata, j.format_version::bigint, ` + stateGroup + `
 		FROM events e
 		LEFT JOIN event_json j ON j.event_id = e.event_id
-		LEFT JOIN rejections rj ON rj.event_id = e.event_id`, nil
+		LEFT JOIN rejections rj ON rj.event_id = e.event_id` + stateGroupJoin, nil
+}
+
+// hasStateGroups - есть ли в схеме таблицы групп состояния Synapse (в живом
+// Synapse есть всегда; фикстуры тестов несут только нужные им таблицы).
+func hasStateGroups(ctx context.Context, q Querier) (bool, error) {
+	for _, table := range []string{"state_groups", "state_group_edges", "state_groups_state", "event_to_state_groups"} {
+		ok, err := hasTable(ctx, q, table)
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+
+	return true, nil
+}
+
+// hasTable - есть ли таблица в текущей схеме.
+func hasTable(ctx context.Context, q Querier, table string) (bool, error) {
+	var exists bool
+
+	if err := q.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = $1)`, table).Scan(&exists); err != nil {
+		return false, fmt.Errorf("synapseexport: схема %s: %w", table, err)
+	}
+
+	return exists, nil
+}
+
+// StateGroupLine - строка дампа kind=state_group: группа состояния или часть
+// записей большой группы (строки одной группы идут подряд).
+type StateGroupLine struct {
+	Kind       string      `json:"kind"`
+	RoomID     string      `json:"room_id"`
+	StateGroup int64       `json:"state_group"`
+	PrevGroup  *int64      `json:"prev_group,omitempty"`
+	Entries    [][3]string `json:"entries"`
+}
+
+// stateGroupMeta - группа без записей.
+type stateGroupMeta struct {
+	id     int64
+	roomID string
+	prev   *int64
+}
+
+// StateGroupQueries - запросы групп состояния источника для WriteStateGroups.
+type StateGroupQueries struct {
+	// Count - число групп.
+	Count string
+	// Groups - id, room_id, основа дельты (NULL - снимок) групп с id > $1 по
+	// возрастанию id, не больше $2.
+	Groups string
+	// Entries - state_group, type, state_key, event_id групп state_group =
+	// ANY($1), упорядоченные по state_group.
+	Entries string
+}
+
+// synapseStateGroups - группы состояния Synapse.
+var synapseStateGroups = StateGroupQueries{
+	Count: `SELECT count(*) FROM state_groups`,
+	Groups: `
+		SELECT g.id, g.room_id,
+		       (SELECT e.prev_state_group FROM state_group_edges e WHERE e.state_group = g.id
+		        ORDER BY e.prev_state_group LIMIT 1)
+		FROM state_groups g
+		WHERE g.id > $1
+		ORDER BY g.id
+		LIMIT $2`,
+	Entries: `
+		SELECT state_group, type, state_key, event_id FROM state_groups_state
+		WHERE state_group = ANY($1)
+		ORDER BY state_group`,
+}
+
+// exportStateGroups выгружает группы состояния Synapse (если таблицы есть).
+func exportStateGroups(ctx context.Context, q Querier, enc *json.Encoder, opts Options) (int64, error) {
+	ok, err := hasStateGroups(ctx, q)
+	if err != nil || !ok {
+		return 0, err
+	}
+
+	return WriteStateGroups(ctx, q, enc, synapseStateGroups, opts.StateGroupChunk, opts.Progress)
+}
+
+// WriteStateGroups выгружает группы состояния строками kind=state_group по
+// возрастанию id (основа дельты создается раньше дельты, у нее меньший id):
+// записи читаются потоком и режутся на строки по chunk; группа без записей -
+// одной пустой строкой. q должен давать один снимок (REPEATABLE READ), иначе
+// число групп разойдется с подсчетом. Возвращает число групп.
+func WriteStateGroups(
+	ctx context.Context, q Querier, enc *json.Encoder, queries StateGroupQueries, chunk int, progress io.Writer,
+) (int64, error) {
+	if chunk <= 0 {
+		chunk = 5000
+	}
+
+	var total int64
+	if err := q.QueryRow(ctx, queries.Count).Scan(&total); err != nil {
+		return 0, fmt.Errorf("synapseexport: подсчет групп состояния: %w", err)
+	}
+
+	const groupBatch = 1000
+
+	var (
+		written int64
+		cursor  int64 = math.MinInt64
+	)
+
+	emit := func(group stateGroupMeta, entries [][3]string) error {
+		line := StateGroupLine{
+			Kind: "state_group", RoomID: group.roomID, StateGroup: group.id, PrevGroup: group.prev, Entries: entries,
+		}
+		if line.Entries == nil {
+			line.Entries = [][3]string{}
+		}
+
+		if err := enc.Encode(&line); err != nil {
+			return fmt.Errorf("synapseexport: запись группы %d: %w", group.id, err)
+		}
+
+		return nil
+	}
+
+	for {
+		groups, err := fetchStateGroups(ctx, q, queries.Groups, cursor, groupBatch)
+		if err != nil {
+			return written, err
+		}
+
+		if len(groups) == 0 {
+			break
+		}
+
+		ids := make([]int64, len(groups))
+		for i := range groups {
+			ids[i] = groups[i].id
+		}
+
+		if err := streamStateGroupEntries(ctx, q, queries.Entries, groups, ids, chunk, emit); err != nil {
+			return written, err
+		}
+
+		written += int64(len(groups))
+		cursor = groups[len(groups)-1].id
+
+		if progress != nil && written%100_000 < groupBatch {
+			fmt.Fprintf(progress, "state groups: %d/%d\n", written, total)
+		}
+	}
+
+	if written != total {
+		return written, fmt.Errorf("%w: групп состояния подсчитано %d, выгружено %d", ErrSnapshotChanged, total, written)
+	}
+
+	return written, nil
+}
+
+// fetchStateGroups - следующая пачка групп после cursor с основой дельты.
+func fetchStateGroups(ctx context.Context, q Querier, query string, cursor int64, limit int) ([]stateGroupMeta, error) {
+	rows, err := q.Query(ctx, query, cursor, limit)
+	if err != nil {
+		return nil, fmt.Errorf("synapseexport: группы состояния: %w", err)
+	}
+
+	defer rows.Close()
+
+	var groups []stateGroupMeta
+
+	for rows.Next() {
+		var group stateGroupMeta
+		if err := rows.Scan(&group.id, &group.roomID, &group.prev); err != nil {
+			return nil, fmt.Errorf("synapseexport: чтение группы состояния: %w", err)
+		}
+
+		groups = append(groups, group)
+	}
+
+	return groups, rows.Err()
+}
+
+// streamStateGroupEntries читает записи групп пачки по порядку групп и
+// выгружает каждую группу одной или несколькими строками (по chunk записей);
+// группа без записей - одной пустой строкой.
+func streamStateGroupEntries(
+	ctx context.Context, q Querier, query string, groups []stateGroupMeta, ids []int64, chunk int,
+	emit func(stateGroupMeta, [][3]string) error,
+) error {
+	rows, err := q.Query(ctx, query, ids)
+	if err != nil {
+		return fmt.Errorf("synapseexport: записи групп состояния: %w", err)
+	}
+
+	defer rows.Close()
+
+	next := 0 // следующая группа пачки, еще не начатая
+
+	var (
+		current *stateGroupMeta
+		buf     [][3]string
+		written bool // у текущей группы уже есть строка
+	)
+
+	finish := func() error {
+		if current == nil || (written && len(buf) == 0) {
+			return nil
+		}
+
+		err := emit(*current, buf)
+		buf = buf[:0]
+
+		return err
+	}
+
+	for rows.Next() {
+		var (
+			id                     int64
+			typ, stateKey, eventID string
+		)
+
+		if err := rows.Scan(&id, &typ, &stateKey, &eventID); err != nil {
+			return fmt.Errorf("synapseexport: чтение записи группы: %w", err)
+		}
+
+		if current == nil || id != current.id {
+			if err := finish(); err != nil {
+				return err
+			}
+
+			// Группы пачки без записей между текущей и этой - пустыми строками.
+			for next < len(groups) && groups[next].id != id {
+				if err := emit(groups[next], nil); err != nil {
+					return err
+				}
+
+				next++
+			}
+
+			if next == len(groups) {
+				return fmt.Errorf("synapseexport: запись группы %d вне пачки", id)
+			}
+
+			current, written = &groups[next], false
+			next++
+		}
+
+		buf = append(buf, [3]string{typ, stateKey, eventID})
+
+		if len(buf) >= chunk {
+			if err := emit(*current, buf); err != nil {
+				return err
+			}
+
+			buf, written = buf[:0], true
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("synapseexport: записи групп состояния: %w", err)
+	}
+
+	if err := finish(); err != nil {
+		return err
+	}
+
+	for ; next < len(groups); next++ {
+		if err := emit(groups[next], nil); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // rejectionExpr - выражение причины отклонения для events e LEFT JOIN rejections rj.
@@ -299,7 +602,7 @@ func fetchEvents(ctx context.Context, q Querier, query string, args ...any) ([]E
 
 		if err := rows.Scan(&line.EventID, &line.RoomID, &line.Type, &line.Sender, &line.StateKey,
 			&line.OriginTS, &line.Depth, &line.Stream, &line.Outlier, &line.RejectedReason,
-			&body, &metadata, &line.FormatVersion); err != nil {
+			&body, &metadata, &line.FormatVersion, &line.StateGroup); err != nil {
 			return nil, fmt.Errorf("synapseexport: чтение события: %w", err)
 		}
 
