@@ -19,12 +19,13 @@
 | Сессии: устройства (имя, last_seen), access и refresh токены (как SHA-256 - клиенты не перелогиниваются) | `syngo-import` (kind=device, access_token) |
 | E2EE: ключи устройств, one-time и fallback keys, кросс-подписи и подписи, бэкап ключей (версии и ключи), недоставленные to-device | `syngo-import` (kind=device_keys, one_time_key, fallback_key, cross_signing_key, cross_signing_signature, room_keys_version, room_key, to_device) |
 | Настройки клиента: account_data (в том числе секреты SSSS), комнатная account_data и теги, push rules, pushers, фильтры | `syngo-import` (kind=account_data, push_rule, pusher, filter) |
-| Комнаты (версии 1-12, в том числе v12 с room_id без домена), алиасы | `syngo-import` (kind=room, room_alias) |
+| Комнаты (версии 1-12, в том числе v12 с room_id без домена) - все, в которых участвует сервер, включая созданные на других серверах; алиасы своего сервера (в том числе на комнаты других серверов) | `syngo-import` (kind=room, room_alias) |
 | История событий (`event_id`, `stream_ordering`, `depth`, `prev/auth_events`, `content`, исходный PDU с подписями и hashes, `event_auth`) | `syngo-synapse-export` → `syngo-import-events` |
-| Отклоненные, soft-failed, outlier-события | `excluded_events`: сохранены, но не видны в `/messages`, `/sync`, поиске и не входят в состояние |
+| Отклоненные и soft-failed события | `excluded_events`: сохранены, но не видны в `/messages`, `/sync`, поиске и не входят в состояние |
+| Outlier-события (состояние и auth chain из send_join - так Synapse хранит состояние комнат, в которые сервер вошел по федерации) | `events` с `outlier`: не видны в timeline, `/sync` и поиске, но входят в состояние комнаты |
 | Redactions | применяются при импорте: удаленные сообщения скрыты, оригинал - в `redactions` до `-redaction-retention` |
 | Текущее состояние комнат | строки `kind=state` из `current_state_events` Synapse |
-| Членство (материализация) | `syngo-import` (kind=membership, **после** событий: FK на `events`) |
+| Членство (материализация) - локальных и удаленных участников, с отправителем (кто пригласил, кикнул) | `syngo-import` (kind=membership, **после** событий: FK на `events`) |
 | Отметки прочтения `m.read`, `m.read.private` локальных пользователей (`receipts_linearized`); `m.fully_read` - комнатная account_data | `syngo-import` (kind=receipt, с данными пользователей): /sync отдает их в `m.receipt`, непрочитанное после переезда считается от отметки |
 | Медиа: метаданные + файлы, карантин, sha256 | `syngo-import-media` |
 | Пароли | bcrypt-хеши переносятся как есть, **пере-хешируются в argon2id при первом входе**; `password_config.pepper` Synapse задать в `auth.password_pepper`, NFKC учитывается |

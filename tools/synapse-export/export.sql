@@ -74,6 +74,7 @@ FROM (
            'membership' AS kind,
            rm.room_id,
            rm.user_id,
+           rm.sender,
            rm.membership,
            (rm.forgotten <> 0) AS forgotten,
            rm.event_id

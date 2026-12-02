@@ -398,11 +398,11 @@ func TestExportAfterStream(t *testing.T) {
 	}
 }
 
-// TestExportFlagsExcludedEvents — отклоненные, soft-failed и outlier из auth
-// chain выгружаются с признаками дампа (импорт положит их в excluded_events),
-// а outlier из send_join, входящий в текущее состояние, - обычным событием:
-// room_state ссылается только на events. Раньше все они выгружались обычными и
-// после повторного импорта попадали в timeline.
+// TestExportFlagsExcludedEvents — отклоненные, soft-failed и outlier (auth chain
+// и state из send_join) выгружаются с признаками дампа: импорт положит
+// отклоненные и soft-failed в excluded_events, outlier - в events с outlier.
+// Раньше все они выгружались обычными и после повторного импорта попадали в
+// timeline.
 func TestExportFlagsExcludedEvents(t *testing.T) {
 	src := freshDB(t)
 	ctx := context.Background()
@@ -490,7 +490,7 @@ func TestExportFlagsExcludedEvents(t *testing.T) {
 
 	want := map[string]string{
 		"$message": "event", "$rejected": "rejected", "$softfail": "soft_failed",
-		"$authchain": "outlier", "$joinstate": "event",
+		"$authchain": "outlier", "$joinstate": "outlier",
 	}
 
 	for id, kind := range want {

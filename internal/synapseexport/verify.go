@@ -106,10 +106,17 @@ func (r VerifyReport) Text() string {
 	return b.String()
 }
 
-// Целевые запросы сверки: события synapse-go в том же виде, что у Synapse -
-// timeline (events) вместе с отклоненными, soft-failed и outlier (excluded_events).
+// Целевые запросы сверки: события syngo в том же виде, что у Synapse -
+// events (timeline и outlier, а у событий федерации после переключения еще
+// отклоненные и soft-failed с пометкой) вместе с excluded_events (отклоненные
+// и soft-failed из дампа; outlier в старых импортах).
 const (
-	targetAll = `(SELECT event_id, room_id, stream_ordering, 'timeline' AS class FROM events
+	targetAll = `(SELECT event_id, room_id, stream_ordering,
+		       CASE WHEN rejected_reason IS NOT NULL THEN 'rejected'
+		            WHEN soft_failed THEN 'soft_failed'
+		            WHEN outlier THEN 'outlier'
+		            ELSE 'timeline' END AS class
+		FROM events
 		UNION ALL SELECT event_id, room_id, stream_ordering, reason FROM excluded_events)`
 	targetTotals = `
 		SELECT count(*), coalesce(min(stream_ordering), 0), coalesce(max(stream_ordering), 0) FROM ` + targetAll + ` t`
@@ -120,8 +127,9 @@ const (
 	targetState = `
 		SELECT room_id || chr(1) || type || chr(1) || state_key, event_id FROM room_state
 		ORDER BY (room_id || chr(1) || type || chr(1) || state_key) COLLATE "C"`
+	// Как у источника: redaction считаются только между событиями timeline.
 	targetRedacted = `
-		SELECT event_id, '' FROM events WHERE redacted_by IS NOT NULL ORDER BY event_id COLLATE "C"`
+		SELECT event_id, '' FROM events WHERE redacted_by IS NOT NULL AND NOT outlier ORDER BY event_id COLLATE "C"`
 	targetMemberships = `
 		SELECT room_id || chr(1) || user_id, membership FROM room_memberships
 		WHERE $1 = '' OR user_id LIKE '%:' || $1

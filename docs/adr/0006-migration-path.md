@@ -61,7 +61,7 @@ sequence, `room_memberships` материализовано, `room_state` — с
 | настройки клиента | `account_data` (глобальная, включая секреты SSSS), комнатная и теги (`m.tag`), push rules (порядок, enabled, переопределения серверных), pushers (включенные), фильтры с прежним `filter_id`, профили | — |
 | пароли | **bcrypt → argon2id** пере-хешированием при первом входе (добавим адаптер проверки bcrypt) либо принудительный сброс; прямой перенос невозможен — форматы разные | пользователь либо один раз логинится по старому паролю (адаптер), либо проходит сброс |
 | комнаты (room_id, версия, создатель, публичность) | `rooms`; версии 1-12, в том числе v12 с room_id без домена (§11); прочие версии - ошибка импорта | `has_auth_chain_index` не переносим (оптимизация федерации) |
-| события + история | `events` с сохранением `event_id`, `stream_ordering` (включая backfill < 0), `depth`, `origin_server_ts`, исходного PDU (`pdu_json`: подписи, hashes, unsigned, origin, redacts), `event_auth`; отклоненные, soft-failed и outlier - в `excluded_events` вне timeline и состояния | `topological_ordering` не храним (вычисляется) |
+| события + история | `events` с сохранением `event_id`, `stream_ordering` (включая backfill < 0), `depth`, `origin_server_ts`, исходного PDU (`pdu_json`: подписи, hashes, unsigned, origin, redacts), `event_auth`; отклоненные и soft-failed - в `excluded_events` вне timeline и состояния; outlier (state и auth chain из send_join) - в `events` с `outlier`: вне timeline, но в состоянии (с v1.165.4) | `topological_ordering` не храним (вычисляется) |
 | redactions | цель помечается `redacted_by`, content и PDU вырезаются, оригинал - в `redactions.original_content` до `redaction.retention_period` | оригинал, уже стертый Synapse (`redaction_retention_period`) |
 | текущее состояние | `room_state` из `current_state_events` (строки `kind=state`), не пересчетом | `state_groups*` не переносим (нам не нужны) |
 | членство | `room_memberships` (материализация), история — в `events` | `forgotten` переносим флагом |
@@ -98,7 +98,8 @@ bcrypt→argon2id; блок 2 — комнаты, алиасы, состояни
 
 - `syngo-import` читает тот же JSONL-формат; экспортёр `cmd/syngo-export` формирует его из наших таблиц
   в формате `syngo-synapse-export`: исходный PDU (`pdu_json`), отклоненные/soft-failed/outlier
-  (`excluded_events`), оригиналы удаленных событий (`redactions`), текущее состояние (`kind=state`),
+  с признаками дампа (из `events` и `excluded_events`), оригиналы удаленных событий (`redactions`),
+  текущее состояние (`kind=state`),
   манифест, алиасы, членство с `event_id`, медиа с карантином и sha256. Round-trip
   (`TestRoundTripSynapseFixture`): Synapse → SYNGO → `syngo-export` → SYNGO, сверка с тем же Synapse - `OK`.
 - Пароли: argon2id PHC → bcrypt невозможен; при экспорте в Synapse пользователи проходят сброс пароля
@@ -181,7 +182,7 @@ create не входит в `auth_events`; создатели - отправит
 | CHECK `rooms_room_id_format` допускает `^![A-Za-z0-9_-]{43}$` | миграция `0036_rooms_room_id_v12` (откат - прежний CHECK с `NOT VALID`, перенесенные комнаты не трогает) |
 | auth rules: создатели и `CreatorLevel`, запрет создателя в `power_levels.users`, `additional_creators`, `m.federate` по серверу создателя, create вне `auth_events` | `internal/federation/auth` (`Creators`, `CreatorsPrivileged`, `IsCreateHashRoomID`) |
 | `createRoom` и `/upgrade` с версией 12: room_id из хеша create, create без room_id, `auth_events` без create, создатели вне users, tombstone 150, `trusted_private_chat` - приглашенные становятся `additional_creators`; совпавший room_id (тот же create в ту же миллисекунду) - сдвиг `origin_server_ts` на 1 мс | `internal/core/room.go`, `room_upgrade.go`; capabilities объявляют v12, по умолчанию по-прежнему v10 |
-| импорт: фильтр `-server-name` для room_id без домена смотрит на создателя; комнаты считаются по версиям (`room_versions` в отчете, dry-run); версии без наших правил (`org.matrix.*`, 13+) - ошибка строки и код 1 до окна переключения; `event_id`, не совпавший с reference hash PDU, - ошибка и в `syngo-import` | `cmd/syngo-import` |
+| импорт: фильтр `-server-name` отбирает своих пользователей, медиа, алиасы (по домену алиаса) и данные пользователей (по владельцу); комнаты и членство переносятся все, включая комнаты других серверов и удаленных участников (с v1.165.4; раньше для room_id без домена смотрел на создателя и отбрасывал комнаты других серверов); комнаты считаются по версиям (`room_versions` в отчете, dry-run); версии без наших правил (`org.matrix.*`, 13+) - ошибка строки и код 1 до окна переключения; `event_id`, не совпавший с reference hash PDU, - ошибка и в `syngo-import` | `cmd/syngo-import` |
 | федерация: `make_join` и прием приглашения в комнату v12 - `M_INCOMPATIBLE_ROOM_VERSION`, исходящий join v12 - отказ; затем - v12 по федерации в обе стороны (см. ниже) | `core.FederationMaxRoomVersion = 11`, затем 12 |
 
 Проверка: фикстура живого Synapse 1.165 с комнатой v12 (дополнительный создатель, уровень

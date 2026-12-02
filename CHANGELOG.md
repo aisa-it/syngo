@@ -5,6 +5,25 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.4 - 2026-12-02
+
+Patch release on the Synapse 1.165 baseline: migration of rooms created on other servers.
+
+- With `-server-name`, `syngo-import` dropped rooms created on other servers together with
+  their events, and local users lost every federated room after the migration. All rooms
+  are now imported. So are all memberships, including remote members (syngo uses them for
+  device lists, so E2EE with remote users keeps working), and the server's own aliases,
+  including aliases that point to rooms of other servers. Users, media and user data are
+  still filtered to the local server.
+- Outlier events (state and auth chain received on a federated join) are imported into
+  `events` with `outlier` set instead of `excluded_events`. They stay out of the timeline
+  but are part of the room state. Before, `room_state` lost `m.room.create`,
+  `m.room.power_levels` and members of rooms joined over federation.
+- `export.sql` exports the membership sender (who invited or kicked).
+- `syngo-verify-migration` classifies outliers stored in `events`, and counts redactions only
+  between timeline events, as on the Synapse side.
+- `syngo-export` marks all outliers, now that the import keeps them in `events`.
+
 ## v1.165.3 - 2026-12-02
 
 Patch release on the Synapse 1.165 baseline: fixes from a review of `/sync`, sliding sync,

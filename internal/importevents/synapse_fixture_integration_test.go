@@ -290,7 +290,8 @@ func TestSynapseFixtureLossless(t *testing.T) {
 		t.Fatalf("сверка: %v\n%s", err, verify.Text())
 	}
 
-	// Отклоненные, soft-failed, outlier - в excluded_events, не в timeline.
+	// Отклоненные и soft-failed - в excluded_events, outlier - в events с outlier
+	// (на него может ссылаться room_state); никто из них не виден в timeline.
 	rows, err := src.Query(ctx, `
 		SELECT e.event_id, e.room_id,
 		       CASE WHEN e.rejection_reason IS NOT NULL THEN 'rejected'
@@ -323,9 +324,16 @@ func TestSynapseFixtureLossless(t *testing.T) {
 	rooms := store.NewRoomStore(db)
 
 	for _, sp := range specials {
-		var reason string
-		if err := db.Pool().QueryRow(ctx, `SELECT reason FROM excluded_events WHERE event_id = $1`, sp.id).Scan(&reason); err != nil || reason != sp.reason {
-			t.Fatalf("%s: в excluded_events reason=%q err=%v, ожидали %s", sp.id, reason, err, sp.reason)
+		if sp.reason == importevents.ExcludedOutlier {
+			var outlier bool
+			if err := db.Pool().QueryRow(ctx, `SELECT outlier FROM events WHERE event_id = $1`, sp.id).Scan(&outlier); err != nil || !outlier {
+				t.Fatalf("%s: в events outlier=%v err=%v, ожидали outlier", sp.id, outlier, err)
+			}
+		} else {
+			var reason string
+			if err := db.Pool().QueryRow(ctx, `SELECT reason FROM excluded_events WHERE event_id = $1`, sp.id).Scan(&reason); err != nil || reason != sp.reason {
+				t.Fatalf("%s: в excluded_events reason=%q err=%v, ожидали %s", sp.id, reason, err, sp.reason)
+			}
 		}
 
 		timeline, err := rooms.RoomEvents(ctx, sp.room, 1<<40, 1000, true)
@@ -397,8 +405,9 @@ func TestSynapseFixtureLossless(t *testing.T) {
 		t.Fatalf("PDU: %v", err)
 	}
 
-	if withPDU != 46 || withSignatures != 46 || authRows == 0 || authRows != len(authEvents) {
-		t.Fatalf("PDU у %d, подписи у %d из 46; event_auth %d из %d", withPDU, withSignatures, authRows, len(authEvents))
+	// 46 событий timeline и outlier фикстуры: outlier теперь в events.
+	if withPDU != 47 || withSignatures != 47 || authRows == 0 || authRows != len(authEvents) {
+		t.Fatalf("PDU у %d, подписи у %d из 47; event_auth %d из %d", withPDU, withSignatures, authRows, len(authEvents))
 	}
 
 	// Повторный прогон идемпотентен: ничего не вставлено и не удалено заново.
