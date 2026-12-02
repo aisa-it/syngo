@@ -5,6 +5,21 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.5 - 2026-12-02
+
+Patch release on the Synapse 1.165 baseline: room state at a stream position.
+
+- Room state at a stream position is now the state after the last timeline event at or
+  before that position, read from its state group, as in Synapse. This covers the state at
+  the start of a truncated `/sync` timeline and the state of a room the user left, in both
+  `/sync` and sliding sync. Before, the state was the latest state event per key by stream
+  order, which ignored state resolution. After a join over federation, an older version
+  of a key from the auth chain, stored after the current state, could win: earlier power
+  levels or memberships.
+- History without state groups (imported from Synapse, or written before migration 0044)
+  still picks the latest event per key, but by depth first and then stream order. An
+  auth-chain outlier with a late stream position no longer overrides newer state.
+
 ## v1.165.4 - 2026-12-02
 
 Patch release on the Synapse 1.165 baseline: migration of rooms created on other servers.
