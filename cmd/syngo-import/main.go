@@ -506,24 +506,30 @@ func quarantinedBy(record *dumpRecord) any {
 
 // ownedByServer решает, импортировать ли запись при -server-name.
 //
-// Данные пользователя (ключи, бэкап ключей, account data, устройства, отметки
-// прочтения и т.д.) - по владельцу: локальный пользователь, даже если запись
-// упоминает комнату или отправителя с другого сервера. Членство - по
-// пользователю и комнате, не по отправителю: приглашение от пользователя
-// другого сервера в нашу комнату - членство нашего пользователя. Раньше все
-// записи требовали локальных room_id и sender: бэкап ключей федеративной
-// комнаты и такие приглашения молча пропускались.
+//   - Пользователи и медиа - только свои.
+//   - Комнаты - все: в БД Synapse только комнаты, в которых сервер участвует
+//     или участвовал, в том числе созданные на других серверах. Раньше такие
+//     комнаты отбрасывались вместе с событиями, и после переезда локальные
+//     пользователи теряли все федеративные комнаты.
+//   - Членство - все строки: и удаленных участников, как его хранит сам syngo
+//     (по нему считаются общие комнаты для device lists, то есть E2EE с
+//     участниками других серверов).
+//   - Алиасы - свои по домену алиаса, на какую бы комнату они ни указывали.
+//   - Данные пользователя (ключи, бэкап ключей, account data, устройства,
+//     отметки прочтения и т.д.) - по владельцу, даже если упоминают чужую
+//     комнату или отправителя.
 func ownedByServer(record *dumpRecord, serverName string) bool {
-	switch record.Kind {
-	case "user", "room", "room_alias", "media":
-		return belongsToServer(record, serverName)
-	case "membership":
-		withoutSender := *record
-		withoutSender.Sender = ""
+	suffix := ":" + serverName
 
-		return belongsToServer(&withoutSender, serverName)
+	switch record.Kind {
+	case "user", "media":
+		return belongsToServer(record, serverName)
+	case "room", "membership":
+		return true
+	case "room_alias":
+		return strings.HasSuffix(record.Alias, suffix)
 	default:
-		return record.UserID == "" || strings.HasSuffix(record.UserID, ":"+serverName)
+		return record.UserID == "" || strings.HasSuffix(record.UserID, suffix)
 	}
 }
 

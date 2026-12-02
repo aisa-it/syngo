@@ -277,9 +277,10 @@ func TestImportReportAndContinueOnError(t *testing.T) {
 	}
 }
 
-// TestOwnedByServer — при -server-name данные локального пользователя
-// импортируются, даже если упоминают чужую комнату или отправителя, а членство
-// отбирается по пользователю и комнате, не по отправителю.
+// TestOwnedByServer — при -server-name переносятся все комнаты и все членство
+// (в том числе комнат других серверов и удаленных участников), свои алиасы и
+// данные локальных пользователей, даже если они упоминают чужую комнату или
+// отправителя; чужие пользователи и их данные - нет.
 func TestOwnedByServer(t *testing.T) {
 	t.Parallel()
 
@@ -293,9 +294,12 @@ func TestOwnedByServer(t *testing.T) {
 		{"отметка прочтения в чужой комнате", dumpRecord{Kind: "receipt", UserID: "@alice:test.local", RoomID: "!abc:matrix.org"}, true},
 		{"данные чужого пользователя", dumpRecord{Kind: "room_key", UserID: "@bob:other.org", RoomID: "!r:test.local"}, false},
 		{"приглашение от чужого в нашу комнату", dumpRecord{Kind: "membership", UserID: "@alice:test.local", RoomID: "!r:test.local", Sender: "@bob:other.org"}, true},
-		{"членство в чужой комнате", dumpRecord{Kind: "membership", UserID: "@alice:test.local", RoomID: "!abc:matrix.org"}, false},
-		{"членство чужого пользователя", dumpRecord{Kind: "membership", UserID: "@bob:other.org", RoomID: "!r:test.local"}, false},
-		{"чужая комната", dumpRecord{Kind: "room", RoomID: "!abc:matrix.org", Creator: "@bob:matrix.org"}, false},
+		{"членство в комнате другого сервера", dumpRecord{Kind: "membership", UserID: "@alice:test.local", RoomID: "!abc:matrix.org"}, true},
+		{"членство удаленного участника", dumpRecord{Kind: "membership", UserID: "@bob:other.org", RoomID: "!r:test.local"}, true},
+		{"комната другого сервера", dumpRecord{Kind: "room", RoomID: "!abc:matrix.org", Creator: "@bob:matrix.org"}, true},
+		{"свой алиас на комнату другого сервера", dumpRecord{Kind: "room_alias", Alias: "#hq:test.local", RoomID: "!abc:matrix.org"}, true},
+		{"чужой алиас", dumpRecord{Kind: "room_alias", Alias: "#hq:matrix.org", RoomID: "!r:test.local"}, false},
+		{"чужой пользователь", dumpRecord{Kind: "user", UserID: "@bob:other.org"}, false},
 	}
 
 	for _, tc := range cases {
