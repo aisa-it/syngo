@@ -180,6 +180,9 @@ type EventRow struct {
 	// хранится в events с outlier, как свои outlier syngo, чтобы на него могли
 	// ссылаться room_state и auth_events.
 	Outlier bool
+	// StateGroup - группа состояния после события у источника (импортирована
+	// раньше событий, InsertStateGroups); 0 - нет.
+	StateGroup int64
 }
 
 // SyncStreamOrdering поднимает sequence events_stream_ordering_seq до максимума,
@@ -238,6 +241,13 @@ func (db *DB) InsertEvents(ctx context.Context, events []EventRow) (int64, error
 		SELECT $1, a FROM unnest($2::text[]) AS a
 		ON CONFLICT DO NOTHING`
 
+	// Связь события с группой состояния после него; группы нет (удалена как
+	// битая или не выгружена) - связи нет.
+	const stateGroupQuery = `
+		INSERT INTO event_state_groups (event_id, room_id, state_group)
+		SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM state_groups WHERE id = $3)
+		ON CONFLICT (event_id) DO NOTHING`
+
 	const redactionQuery = `
 		INSERT INTO redactions (event_id, room_id, redacts, received_at)
 		VALUES ($1, $2, $3, to_timestamp($4::double precision / 1000))
@@ -273,6 +283,11 @@ func (db *DB) InsertEvents(ctx context.Context, events []EventRow) (int64, error
 
 		if len(auth) > 0 {
 			batch.Queue(authQuery, ev.EventID, auth)
+			kinds = append(kinds, false)
+		}
+
+		if ev.StateGroup != 0 {
+			batch.Queue(stateGroupQuery, ev.EventID, ev.RoomID, ev.StateGroup)
 			kinds = append(kinds, false)
 		}
 

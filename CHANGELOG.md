@@ -5,6 +5,24 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.6 - 2026-12-02
+
+Patch release on the Synapse 1.165 baseline: migration of Synapse state groups.
+
+- `syngo-synapse-export` exports Synapse's state groups (`state_groups`, `state_group_edges`,
+  `state_groups_state`) as `kind=state_group` lines before the events, and the state group
+  of each event (`event_to_state_groups`). Large groups are split across lines.
+  `syngo-import-events` and `syngo-import` import them with the same ids and link events to
+  them. The room state at a position in imported history (start of a `/sync` window,
+  leaving a room) is now exact, instead of the per-key heuristic of v1.165.5.
+- A group whose base was not exported would be incomplete. It is dropped together with its
+  descendants and event links. The import report shows it as `state groups ... broken`, and
+  `syngo-verify-migration` reports a state group mismatch.
+- `syngo-verify-migration` compares the number of state groups and of event links.
+- `syngo-export` exports syngo's state groups the same way, so a syngo-to-syngo move keeps
+  them too.
+- Dumps without state groups (older exports) import as before.
+
 ## v1.165.5 - 2026-12-02
 
 Patch release on the Synapse 1.165 baseline: room state at a stream position.
