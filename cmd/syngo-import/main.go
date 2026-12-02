@@ -388,7 +388,7 @@ func scanDump(path string, limit int, fn func(record *dumpRecord, raw []byte) er
 // countRecord считает записи для dry-run (без обращения к БД).
 func countRecord(counts *counters, record *dumpRecord, serverName string) {
 	// События фильтр сервера не проходят: их отбирает комната (как при импорте).
-	if record.Kind != "event" && serverName != "" && !belongsToServer(record, serverName) {
+	if record.Kind != "event" && serverName != "" && !ownedByServer(record, serverName) {
 		counts.Skipped++
 
 		return
@@ -502,6 +502,29 @@ func quarantinedBy(record *dumpRecord) any {
 	}
 
 	return *record.Quarantined
+}
+
+// ownedByServer решает, импортировать ли запись при -server-name.
+//
+// Данные пользователя (ключи, бэкап ключей, account data, устройства, отметки
+// прочтения и т.д.) - по владельцу: локальный пользователь, даже если запись
+// упоминает комнату или отправителя с другого сервера. Членство - по
+// пользователю и комнате, не по отправителю: приглашение от пользователя
+// другого сервера в нашу комнату - членство нашего пользователя. Раньше все
+// записи требовали локальных room_id и sender: бэкап ключей федеративной
+// комнаты и такие приглашения молча пропускались.
+func ownedByServer(record *dumpRecord, serverName string) bool {
+	switch record.Kind {
+	case "user", "room", "room_alias", "media":
+		return belongsToServer(record, serverName)
+	case "membership":
+		withoutSender := *record
+		withoutSender.Sender = ""
+
+		return belongsToServer(&withoutSender, serverName)
+	default:
+		return record.UserID == "" || strings.HasSuffix(record.UserID, ":"+serverName)
+	}
 }
 
 // belongsToServer проверяет, что сущность относится к нашему серверу. room_id
@@ -627,7 +650,7 @@ func (im *importer) importRecord(ctx context.Context, record *dumpRecord, raw []
 		return err
 	}
 
-	if im.serverName != "" && !belongsToServer(record, im.serverName) {
+	if im.serverName != "" && !ownedByServer(record, im.serverName) {
 		im.counts.Skipped++
 
 		return nil
@@ -813,16 +836,21 @@ func (im *importer) importRoom(ctx context.Context, record *dumpRecord) error {
 }
 
 // importMembership материализует членство (история уже в событиях).
+//
+// Отправитель - из дампа (кто кикнул, пригласил), без него - сам пользователь.
+// Раньше отправителем всегда писался пользователь: кик выглядел добровольным
+// выходом (sliding sync убирал такие комнаты из списков), у приглашения
+// терялся пригласивший.
 func (im *importer) importMembership(ctx context.Context, record *dumpRecord) error {
 	const query = `
 		INSERT INTO room_memberships (event_id, room_id, user_id, sender, membership, forgotten)
-		VALUES ($1, $2, $3, $3, $4, $5)
+		VALUES ($1, $2, $3, coalesce(nullif($6, ''), $3), $4, $5)
 		ON CONFLICT (room_id, user_id) DO UPDATE
-		SET event_id = EXCLUDED.event_id, membership = EXCLUDED.membership,
+		SET event_id = EXCLUDED.event_id, sender = EXCLUDED.sender, membership = EXCLUDED.membership,
 		    forgotten = EXCLUDED.forgotten`
 
 	if _, err := im.db.Pool().Exec(ctx, query,
-		record.EventID, record.RoomID, record.UserID, record.Membership, record.Forgotten); err != nil {
+		record.EventID, record.RoomID, record.UserID, record.Membership, record.Forgotten, record.Sender); err != nil {
 		return err
 	}
 
@@ -844,6 +872,12 @@ func (im *importer) importMedia(ctx context.Context, record *dumpRecord) error {
 
 	if len(record.MediaID) < 5 {
 		return fmt.Errorf("media_id %q слишком короткий", record.MediaID)
+	}
+
+	// content_uri - mxc://<сервер>/<id>: без -server-name получалось
+	// mxc:///<id> с пустым server_name, и такой файл потом не скачать.
+	if im.serverName == "" {
+		return fmt.Errorf("медиа %s: нужен -server-name (content_uri строится из имени сервера)", record.MediaID)
 	}
 
 	storageKey := fmt.Sprintf("local_content/%s/%s/%s",

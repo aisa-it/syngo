@@ -432,9 +432,18 @@ func (e *Exporter) writeEvents(ctx context.Context, out *bufio.Writer, report *R
 
 // eventBatch читает очередную пачку событий после last.
 func (e *Exporter) eventBatch(ctx context.Context, last int64, report *Report) ([]eventLine, error) {
+	// Отклоненные и soft-failed события федерации лежат в events как outlier с
+	// пометкой: выгружаются с признаками дампа, чтобы импорт положил их в
+	// excluded_events. Раньше они выгружались как обычные и после повторного
+	// импорта попадали в timeline. Outlier из send_join, который входит в текущее
+	// состояние (room_state), остается обычным: импорт кладет outlier в
+	// excluded_events, а room_state ссылается только на events - состояние
+	// комнаты потерялось бы.
 	rows, err := e.pool.Query(ctx, `
 		SELECT e.event_id, e.room_id, e.type, e.sender, e.state_key, e.content, e.prev_events, e.auth_events,
-		       e.depth, e.origin_server_ts, e.stream_ordering, coalesce(e.pdu_json, ''), rd.original_content
+		       e.depth, e.origin_server_ts, e.stream_ordering, coalesce(e.pdu_json, ''), rd.original_content,
+		       e.rejected_reason, e.soft_failed,
+		       e.outlier AND NOT EXISTS (SELECT 1 FROM room_state rs WHERE rs.event_id = e.event_id)
 		FROM events e
 		LEFT JOIN redactions rd ON rd.event_id = e.redacted_by AND rd.redacts = e.event_id
 		WHERE e.stream_ordering > $1
@@ -457,9 +466,21 @@ func (e *Exporter) eventBatch(ctx context.Context, last int64, report *Report) (
 
 		line.Kind = "event"
 
+		var softFailed, outlier bool
+
 		if err := rows.Scan(&line.EventID, &line.RoomID, &line.Type, &line.Sender, &line.StateKey, &content,
-			&line.PrevEvents, &line.AuthEvents, &line.Depth, &line.OriginTS, &stream, &line.JSON, &original); err != nil {
+			&line.PrevEvents, &line.AuthEvents, &line.Depth, &line.OriginTS, &stream, &line.JSON, &original,
+			&line.RejectedReason, &softFailed, &outlier); err != nil {
 			return nil, fmt.Errorf("export events scan: %w", err)
+		}
+
+		// Приоритет, как у импорта: отклонено, затем soft-failed, затем outlier.
+		switch {
+		case line.RejectedReason != nil:
+		case softFailed:
+			line.SoftFailed = true
+		case outlier:
+			line.Outlier = true
 		}
 
 		line.StreamOrdering = &stream

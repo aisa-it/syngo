@@ -483,3 +483,36 @@ func strPtr(value string) *string { return &value }
 
 // int64Ptr возвращает указатель на int64.
 func int64Ptr(value int64) *int64 { return &value }
+
+// TestImportMediaRequiresServerName — без -server-name медиа не пишется:
+// content_uri строится из имени сервера, раньше получалось mxc:///<id> с пустым
+// server_name, и файл потом не скачать. Импорт сообщает ошибку (ненулевой код).
+func TestImportMediaRequiresServerName(t *testing.T) {
+	dsn := testdb.DSN(t)
+
+	migrateSchema(t, dsn)
+
+	db, err := store.Open(context.Background(), dsn, 4, 0)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+
+	t.Cleanup(db.Close)
+
+	path := writeDump(t,
+		`{"kind":"media","media_id":"plainmedia1","media_type":"text/plain","media_length":3,"created_at_ms":1}`,
+	)
+
+	if err := runCmd(t, "-dsn", dsn, "-file", path, "-report", filepath.Join(t.TempDir(), "r.json")); err == nil {
+		t.Fatal("импорт медиа без -server-name должен завершаться ошибкой")
+	}
+
+	var count int
+	if err := db.Pool().QueryRow(context.Background(), `SELECT count(*) FROM media`).Scan(&count); err != nil {
+		t.Fatalf("media: %v", err)
+	}
+
+	if count != 0 {
+		t.Fatalf("без -server-name записано %d медиа", count)
+	}
+}
