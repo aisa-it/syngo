@@ -383,42 +383,46 @@ func (s *Server) slidingLongPoll(
 	from *core.SlidingPos, prev *core.SlidingConnState, timeout time.Duration,
 ) (*slidingResult, error) {
 	deadline := time.Now().Add(timeout)
-	rechecked := false
 
 	for {
-		upper := s.syncPosition(ctx)
+		// Подписка на пробуждение - до чтения позиции: изменение, пришедшее во
+		// время сборки ответа, будит подписку. Раньше между повторной проверкой
+		// позиции и ожиданием было окно, где уведомление терялось и ответ ждал
+		// весь таймаут.
+		waiter := s.syncNotifier.Subscribe(session.UserID)
+
+		upper, err := s.syncPosition(ctx)
+		if err != nil {
+			waiter.Cancel()
+
+			return nil, err
+		}
+
 		ephemeral := s.ephemeralVersion()
 
 		result, err := s.slidingResponse(ctx, session, req, ext, from, prev, upper, ephemeral)
 		if err != nil {
+			waiter.Cancel()
+
 			return nil, err
 		}
 
 		remaining := time.Until(deadline)
 		if result.nonEmpty || from == nil || timeout <= 0 || remaining <= 0 {
+			waiter.Cancel()
+
 			return result, nil
 		}
 
-		// Изменение пришло во время сборки (до подписки на пробуждение):
-		// пересобираем сразу, но не чаще раза на пробуждение - на занятом сервере
-		// позиция растет непрерывно.
-		if !rechecked && (s.syncPosition(ctx) > upper || s.ephemeralActivity() > ephemeral) {
-			rechecked = true
-
-			continue
-		}
-
-		if !s.syncNotifier.WaitFor(ctx, remaining, session.UserID) {
+		if !waiter.Wait(ctx, remaining) {
 			// Таймаут: изменения без пробуждения (позиция выросла) отдаем
 			// последней сборкой, как Synapse.
-			if position := s.syncPosition(ctx); ctx.Err() == nil && position > upper {
+			if position, err := s.syncPosition(ctx); err == nil && ctx.Err() == nil && position > upper {
 				return s.slidingResponse(ctx, session, req, ext, from, prev, position, s.ephemeralVersion())
 			}
 
 			return result, nil
 		}
-
-		rechecked = false
 	}
 }
 

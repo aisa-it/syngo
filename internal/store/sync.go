@@ -342,6 +342,9 @@ func (s *SyncStore) StateAtRoomsStreamMembers(
 		JOIN events e ON e.room_id = p.room_id
 		             AND e.state_key IS NOT NULL
 		             AND e.stream_ordering <= p.pos
+		             -- отвергнутые и soft-failed (outlier с пометкой) - не состояние;
+		             -- outlier из send_join (state до входа) - состояние
+		             AND e.rejected_reason IS NULL AND NOT e.soft_failed
 		WHERE $3::text[] IS NULL OR e.type <> 'm.room.member'
 		   OR e.state_key IN (SELECT unnest($3::text[]))
 		ORDER BY e.room_id, e.type, e.state_key, e.stream_ordering DESC`

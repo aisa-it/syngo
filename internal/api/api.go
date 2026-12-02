@@ -100,7 +100,7 @@ type Server struct {
 	// очереди (Synapse _transaction_linearizer).
 	federationTxnLocks keyedLock
 	// syncLocks сериализует выдачу to-device по устройству.
-	syncLocks      sync.Map
+	syncLocks      keyedLock
 	uia            *core.MemoryUIASessions
 	registerNonces *nonceStore // nonce регистрации через общий секрет
 	openid         *openIDStore

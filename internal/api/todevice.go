@@ -106,7 +106,12 @@ func (s *Server) handleKeysChanges(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Верхняя граница - to из запроса (спецификация), иначе текущая позиция.
-	upper := s.syncPosition(r.Context())
+	upper, err := s.syncPosition(r.Context())
+	if err != nil {
+		s.writeSyncPositionError(w, r, err)
+
+		return
+	}
 
 	if raw := r.URL.Query().Get("to"); raw != "" {
 		if decoded, err := s.syncTokens.Decode(raw); err == nil && decoded < upper {

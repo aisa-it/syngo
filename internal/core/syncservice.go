@@ -37,6 +37,9 @@ type SyncQueueStore interface {
 	SyncPosition(ctx context.Context) (int64, error)
 	PendingToDevice(ctx context.Context, userID, deviceID string, since int64, limit int) ([]ToDeviceEvent, error)
 	DeleteToDevice(ctx context.Context, ids []int64) error
+	// DeleteToDeviceUpTo удаляет сообщения устройства с позицией не больше upTo
+	// (клиент подтвердил их закладкой в токене).
+	DeleteToDeviceUpTo(ctx context.Context, userID, deviceID string, upTo int64) error
 	DeviceListChangesFor(ctx context.Context, userID string, since, upper int64) ([]string, error)
 }
 
@@ -188,8 +191,8 @@ func (s *SyncService) FillStateAtStart(
 }
 
 // PendingToDevice - недоставленные to-device сообщения устройства после закладки
-// since (не больше 100), их id и максимальная позиция. Удаляются отдельно, после
-// записи ответа клиенту: упавший ответ не теряет m.room_key.
+// since (не больше 100), их id и максимальная позиция. Удаляются, когда клиент
+// подтвердит их закладкой следующего запроса (AckToDevice).
 func (s *SyncService) PendingToDevice(
 	ctx context.Context, userID, deviceID string, since int64,
 ) (pending []ToDeviceEvent, ids []int64, maxPos int64, err error) {
@@ -214,6 +217,19 @@ func (s *SyncService) PendingToDevice(
 // DeleteToDevice удаляет доставленные to-device сообщения.
 func (s *SyncService) DeleteToDevice(ctx context.Context, ids []int64) error {
 	return s.queue.DeleteToDevice(ctx, ids)
+}
+
+// AckToDevice удаляет to-device сообщения, которые клиент подтвердил закладкой
+// upTo из токена следующего запроса (как Synapse и MSC3885 в sliding sync).
+// Раньше /sync удалял выданное сразу после записи ответа: если ответ не дошел
+// (обрыв у прокси или в мобильной сети), клиент повторял запрос со старым
+// токеном, а m.room_key уже не было.
+func (s *SyncService) AckToDevice(ctx context.Context, userID, deviceID string, upTo int64) error {
+	if upTo <= 0 {
+		return nil
+	}
+
+	return s.queue.DeleteToDeviceUpTo(ctx, userID, deviceID, upTo)
 }
 
 // DeviceListChanges - пользователи с общими комнатами (и сам пользователь), у

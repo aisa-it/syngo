@@ -77,27 +77,57 @@ func (n *syncNotifier) Wait(ctx context.Context, timeout time.Duration) bool {
 
 // WaitFor — ожидание с адресацией по пользователю: будит NotifyUser(этот) и Notify.
 func (n *syncNotifier) WaitFor(ctx context.Context, timeout time.Duration, userID string) bool {
-	if timeout <= 0 {
-		return false
-	}
+	return n.Subscribe(userID).Wait(ctx, timeout)
+}
 
+// syncWaiter - подписка на пробуждение. Берется ДО последней проверки позиции:
+// уведомление, пришедшее между проверкой и ожиданием, остается в подписке. Раньше
+// ожидание регистрировалось после проверки, и событие в этом окне ждало весь
+// таймаут long-poll.
+type syncWaiter struct {
+	n  *syncNotifier
+	ch chan struct{}
+}
+
+// Subscribe регистрирует ожидание пользователя (пустой - только Notify).
+// Подписку нужно завершить Wait или Cancel.
+func (n *syncNotifier) Subscribe(userID string) *syncWaiter {
 	ch := make(chan struct{})
 
 	n.mu.Lock()
 	n.waiters[ch] = userID
 	n.mu.Unlock()
 
+	return &syncWaiter{n: n, ch: ch}
+}
+
+// Cancel снимает подписку; повторный вызов безопасен.
+func (w *syncWaiter) Cancel() {
+	w.n.mu.Lock()
+	delete(w.n.waiters, w.ch)
+	w.n.mu.Unlock()
+}
+
+// Wait ждет уведомления не дольше timeout (с учетом отмены контекста) и снимает
+// подписку. true - пришло уведомление, в том числе до вызова Wait.
+func (w *syncWaiter) Wait(ctx context.Context, timeout time.Duration) bool {
+	defer w.Cancel()
+
+	select {
+	case <-w.ch:
+		return true
+	default:
+	}
+
+	if timeout <= 0 {
+		return false
+	}
+
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
-	defer func() {
-		n.mu.Lock()
-		delete(n.waiters, ch)
-		n.mu.Unlock()
-	}()
-
 	select {
-	case <-ch:
+	case <-w.ch:
 		return true
 	case <-timer.C:
 		return false
@@ -418,19 +448,36 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		sinceEphemeral = -1
 	}
 
-	// Long-poll: ждём событие без удержания соединения с БД.
+	// Long-poll: ждём событие без удержания соединения с БД. Подписка на
+	// пробуждение - до проверки позиции: событие, записанное между проверкой и
+	// ожиданием, будит подписку, а не ждет весь таймаут.
 	if timeout > 0 {
-		if position := s.syncPosition(r.Context()); position > since {
+		waiter := s.syncNotifier.Subscribe(session.UserID)
+
+		position, err := s.syncPosition(r.Context())
+		if err != nil {
+			waiter.Cancel()
+			s.writeSyncPositionError(w, r, err)
+
+			return
+		}
+
+		switch {
+		case position > since:
+			waiter.Cancel()
+
 			upper = position
-		} else if sinceEphemeral >= 0 && (s.ephemeralActivity() > sinceEphemeral ||
-			s.presenceChangedFor(r.Context(), session.UserID, sinceEphemeral)) {
+		case sinceEphemeral >= 0 && (s.ephemeralActivity() > sinceEphemeral ||
+			s.presenceChangedFor(r.Context(), session.UserID, sinceEphemeral)):
 			// Эфемерное изменение пришло, пока клиент был между запросами: отвечаем
 			// сразу, а не ждем полный таймаут.
+			waiter.Cancel()
+
 			upper = position
-		} else {
+		default:
 			// Ожидание long-poll не входит в метрику длительности /sync.
 			waitStarted := time.Now()
-			woken := s.syncNotifier.WaitFor(r.Context(), timeout, session.UserID)
+			woken := waiter.Wait(r.Context(), timeout)
 			waited = time.Since(waitStarted)
 
 			if !woken {
@@ -447,7 +494,14 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if upper < 0 {
-		upper = s.syncPosition(r.Context())
+		position, err := s.syncPosition(r.Context())
+		if err != nil {
+			s.writeSyncPositionError(w, r, err)
+
+			return
+		}
+
+		upper = position
 	}
 
 	lazyMembers := filter.Room.State.LazyLoadMembers
@@ -460,17 +514,16 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data, err := s.syncLoader.LoadWith(r.Context(), session.UserID, since, loadLimit,
-		core.SyncLoadOptions{LazyMembers: lazyMembers})
+		core.SyncLoadOptions{LazyMembers: lazyMembers, Upper: upper})
 	if err != nil {
 		s.writeRoomError(w, err)
 
 		return
 	}
 
-	// Данные могли содержать события с позицией выше зафиксированной верхней
-	// границы (запись прошла между снимком upper и чтением). Их нельзя отдавать:
-	// next_batch = upper, и на следующем /sync они пришли бы повторно.
-	// Отбрасываем всё, что новее upper, — как это делает Synapse.
+	// Граница upper уже в SQL загрузчика (окно и limited считаются по ней).
+	// Фильтр остается страховкой для хранилищ без границы: события новее upper
+	// нельзя отдавать - next_batch = upper, и следующий /sync отдал бы их снова.
 	filterTimelineAboveUpper(data, upper)
 
 	// До FillStateAtStart: при пустом timeline state остается текущим.
@@ -497,9 +550,10 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	unlock := s.lockDeviceSync(session.UserID, session.DeviceID)
 	defer unlock()
 
-	// to-device и изменения ключей отдаются в этом же ответе; очередь чистится
-	// после записи ответа клиенту.
-	toDevice, toDeviceIDs, deliveredMax := s.collectToDevice(r.Context(), session, sinceToDevice)
+	// to-device и изменения ключей отдаются в этом же ответе. Очередь чистится до
+	// закладки из since (клиент ее подтвердил), выданное сейчас - следующим
+	// запросом.
+	toDevice, deliveredMax := s.collectToDevice(r.Context(), session, sinceToDevice)
 	changedUsers := s.deviceListChanges(r.Context(), session.UserID, rawSince != "", since, upper)
 	otk := s.oneTimeKeyCounts(r.Context(), session)
 
@@ -555,14 +609,6 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	s.attachAggregations(r.Context(), session.UserID, syncVis, timelines...)
 
 	writeJSON(w, http.StatusOK, resp)
-
-	// Только теперь, когда ответ ушёл: ошибка удаления даст дубль при повторе,
-	// а не потерю сообщения.
-	if len(toDeviceIDs) > 0 {
-		if err := s.syncService.DeleteToDevice(r.Context(), toDeviceIDs); err != nil {
-			s.log.WarnContext(r.Context(), "api: delete delivered to-device failed", "error", err)
-		}
-	}
 }
 
 // deviceListChanges - device_lists.changed для окна (since, upper]: только сам
@@ -602,13 +648,21 @@ func (s *Server) writeSyncEmpty(
 	// ожидания, но не попавшие в этот ответ.
 	position := since
 	if position <= 0 {
-		position = s.syncPosition(ctx)
+		current, err := s.syncPosition(ctx)
+		if err != nil {
+			s.log.WarnContext(ctx, "api: sync position failed", "error", err)
+			writeMatrixError(w, http.StatusInternalServerError, ErrCodeUnknown, "Failed to read sync position")
+
+			return
+		}
+
+		position = current
 	}
 
 	unlock := s.lockDeviceSync(session.UserID, session.DeviceID)
 	defer unlock()
 
-	toDevice, toDeviceIDs, deliveredMax := s.collectToDevice(ctx, session, sinceToDevice)
+	toDevice, deliveredMax := s.collectToDevice(ctx, session, sinceToDevice)
 	otk := s.oneTimeKeyCounts(ctx, session)
 
 	resp := syncResponse{
@@ -630,12 +684,6 @@ func (s *Server) writeSyncEmpty(
 	// отдавались все глобальные account data).
 
 	writeJSON(w, http.StatusOK, resp)
-
-	if len(toDeviceIDs) > 0 && s.syncService != nil {
-		if err := s.syncService.DeleteToDevice(ctx, toDeviceIDs); err != nil {
-			s.log.WarnContext(ctx, "api: delete delivered to-device failed", "error", err)
-		}
-	}
 }
 
 // leaveStateDelta - state покинутой комнаты без того, что клиент уже знает или
@@ -975,17 +1023,12 @@ func syncTokenSecret(configured string) []byte {
 // lockDeviceSync берёт устройство-лок на выдачу /sync. Возвращает функцию
 // разблокировки. Нужен, чтобы два параллельных /sync одного устройства не
 // прочитали одну и ту же пачку to-device дважды.
+//
+// keyedLock со счетчиком ссылок: раньше разблокировка удаляла мьютекс из
+// sync.Map, пока другой запрос еще ждал на нем, следующий запрос создавал
+// новый мьютекс, и два /sync одного устройства шли одновременно.
 func (s *Server) lockDeviceSync(userID, deviceID string) func() {
-	key := userID + "\x00" + deviceID
-
-	value, _ := s.syncLocks.LoadOrStore(key, &sync.Mutex{})
-	mu, _ := value.(*sync.Mutex)
-	mu.Lock()
-
-	return func() {
-		mu.Unlock()
-		s.syncLocks.Delete(key)
-	}
+	return s.syncLocks.Lock(userID + "\x00" + deviceID)
 }
 
 // nextBatchPosition — позиция событий для next_batch: всегда глобальная.
@@ -1014,36 +1057,46 @@ func (s *Server) toDeviceBookmark(_ context.Context, since, deliveredMax int64) 
 	return since
 }
 
-// syncPosition — позиция синхронизации: максимум по событиям, to-device и изменениям ключей.
-func (s *Server) syncPosition(ctx context.Context) int64 {
+// syncPosition — позиция синхронизации: максимум по событиям, to-device и
+// изменениям ключей. Ошибка возвращается вызывающему: раньше она давала
+// позицию 0, клиент получал next_batch на 0, и следующий /sync шел как
+// initial (полный state, все приглашения и выходы заново).
+func (s *Server) syncPosition(ctx context.Context) (int64, error) {
 	if s.syncService != nil {
-		if position, err := s.syncService.Position(ctx); err == nil {
-			return position
-		}
+		return s.syncService.Position(ctx)
 	}
 
-	position, err := s.syncStore.StreamPosition(ctx)
-	if err != nil {
-		return 0
-	}
-
-	return position
+	return s.syncStore.StreamPosition(ctx)
 }
 
-// collectToDevice отдает to-device сообщения устройства; удаляются доставленные
-// после записи ответа (доставка одноразовая).
+// writeSyncPositionError - 500 на сбой чтения позиции: клиент повторит запрос
+// со своим токеном, а не получит токен на позиции 0.
+func (s *Server) writeSyncPositionError(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.WarnContext(r.Context(), "api: sync position failed", "error", err)
+	writeMatrixError(w, http.StatusInternalServerError, ErrCodeUnknown, "Failed to read sync position")
+}
+
+// collectToDevice отдает to-device сообщения устройства после закладки since.
+// Сообщения до since клиент подтвердил своим токеном - они удаляются здесь же
+// (вызов - под замком устройства). Выданные сейчас удалятся следующим запросом
+// с новой закладкой: если ответ потеряется, повтор со старым токеном получит
+// их снова, а не потеряет m.room_key.
 func (s *Server) collectToDevice(
 	ctx context.Context, session core.Session, since int64,
-) (delivered []eventView, ids []int64, maxPos int64) {
+) (delivered []eventView, maxPos int64) {
 	if s.syncService == nil {
-		return []eventView{}, nil, 0
+		return []eventView{}, 0
 	}
 
-	pending, ids, maxPos, err := s.syncService.PendingToDevice(ctx, session.UserID, session.DeviceID, since)
+	if err := s.syncService.AckToDevice(ctx, session.UserID, session.DeviceID, since); err != nil {
+		s.log.WarnContext(ctx, "api: delete acknowledged to-device failed", "error", err)
+	}
+
+	pending, _, maxPos, err := s.syncService.PendingToDevice(ctx, session.UserID, session.DeviceID, since)
 	if err != nil {
 		s.log.WarnContext(ctx, "api: pending to-device failed", "error", err)
 
-		return []eventView{}, nil, 0
+		return []eventView{}, 0
 	}
 
 	delivered = make([]eventView, 0, len(pending))
@@ -1053,9 +1106,7 @@ func (s *Server) collectToDevice(
 		delivered = append(delivered, eventView{Type: ev.Type, Sender: ev.Sender, Content: ev.Content})
 	}
 
-	// Удаляем НЕ здесь: очередь чистится только после того, как ответ реально
-	// записан клиенту. Иначе упавший ответ теряет m.room_key навсегда.
-	return delivered, ids, maxPos
+	return delivered, maxPos
 }
 
 // oneTimeKeyCounts — счётчики one-time keys текущего устройства для /sync.

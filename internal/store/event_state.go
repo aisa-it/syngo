@@ -596,6 +596,18 @@ func (r *roomStateTx) writeRoomState(ctx context.Context, changed []core.StateRo
 				return fmt.Errorf("store: delete state %s/%s: %w", row.Type, row.StateKey, err)
 			}
 
+			// Ключа членства в разрешенном состоянии нет - нет и членства.
+			// Раньше room_memberships сохранял прежний join, и пользователь, чей
+			// join не прошел разрешение форка, продолжал читать комнату
+			// (requireJoined и /sync смотрят room_memberships).
+			if row.Type == "m.room.member" {
+				if _, err := r.tx.Exec(ctx, `
+					DELETE FROM room_memberships WHERE room_id = $1 AND user_id = $2`,
+					r.roomID, row.StateKey); err != nil {
+					return fmt.Errorf("store: delete membership %s: %w", row.StateKey, err)
+				}
+			}
+
 			continue
 		}
 
@@ -637,7 +649,10 @@ func (r *roomStateTx) writeRoomState(ctx context.Context, changed []core.StateRo
 			INSERT INTO room_memberships (event_id, room_id, user_id, sender, membership)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (room_id, user_id) DO UPDATE
-			SET event_id = EXCLUDED.event_id, sender = EXCLUDED.sender,
+			SET event_id = CASE WHEN room_memberships.membership = 'join' AND EXCLUDED.membership = 'join'
+			                    THEN room_memberships.event_id ELSE EXCLUDED.event_id END,
+			    sender = CASE WHEN room_memberships.membership = 'join' AND EXCLUDED.membership = 'join'
+			                  THEN room_memberships.sender ELSE EXCLUDED.sender END,
 			    membership = EXCLUDED.membership, forgotten = false`,
 			ev.ID, r.roomID, *ev.StateKey, ev.Sender, membership); err != nil {
 			return fmt.Errorf("store: membership %s: %w", id, err)
