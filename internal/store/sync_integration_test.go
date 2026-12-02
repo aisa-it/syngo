@@ -331,6 +331,77 @@ func TestStateAtStreamPicksLastBeforePosition(t *testing.T) {
 	}
 }
 
+// TestStateAtStreamSkipsRejected — в состояние на позицию не попадают
+// отвергнутые и soft-failed события федерации (они хранятся как outlier с
+// пометкой), а outlier из send_join (состояние до входа) - попадает. Раньше
+// отвергнутое m.room.name становилось состоянием в начальном /sync с обрезанным
+// timeline и в состоянии на момент выхода.
+func TestStateAtStreamSkipsRejected(t *testing.T) {
+	syncStore := freshSyncStore(t)
+	ctx := context.Background()
+	db := openDB(t)
+	rooms := store.NewRoomStore(db)
+
+	const roomID = "!rejected:test.local"
+
+	if _, err := db.Pool().Exec(ctx,
+		`INSERT INTO rooms (room_id, room_version, creator) VALUES ($1,'10','@a:test.local')`, roomID); err != nil {
+		t.Fatalf("room: %v", err)
+	}
+
+	seed := []struct {
+		id, typ, content, rejected string
+		pos                        int64
+		outlier, softFailed        bool
+	}{
+		{"$name-joinstate:test.local", "m.room.name", `{"name":"send_join"}`, "", 3, true, false},
+		{"$name-rejected:test.local", "m.room.name", `{"name":"rejected"}`, "auth", 5, true, false},
+		{"$topic-ok:test.local", "m.room.topic", `{"topic":"ok"}`, "", 4, false, false},
+		{"$topic-softfail:test.local", "m.room.topic", `{"topic":"softfail"}`, "", 6, true, true},
+	}
+
+	for _, ev := range seed {
+		var rejected any
+		if ev.rejected != "" {
+			rejected = ev.rejected
+		}
+
+		if _, err := db.Pool().Exec(ctx, `
+			INSERT INTO events (event_id, room_id, type, sender, state_key, content, prev_events,
+			                    auth_events, depth, origin_server_ts, origin, stream_ordering,
+			                    outlier, soft_failed, rejected_reason)
+			VALUES ($1,$2,$3,'@a:remote.test','',$4,'{}','{}',1,$5,'remote.test',$5,$6,$7,$8)`,
+			ev.id, roomID, ev.typ, ev.content, ev.pos, ev.outlier, ev.softFailed, rejected); err != nil {
+			t.Fatalf("seed %s: %v", ev.id, err)
+		}
+	}
+
+	want := map[string]string{"m.room.name": "$name-joinstate:test.local", "m.room.topic": "$topic-ok:test.local"}
+
+	states, err := syncStore.StateAtRoomsStream(ctx, map[string]int64{roomID: 10})
+	if err != nil {
+		t.Fatalf("StateAtRoomsStream: %v", err)
+	}
+
+	single, err := rooms.StateAtStream(ctx, roomID, 10)
+	if err != nil {
+		t.Fatalf("StateAtStream: %v", err)
+	}
+
+	for name, events := range map[string][]core.Event{"StateAtRoomsStream": states[roomID], "StateAtStream": single} {
+		got := map[string]string{}
+		for _, ev := range events {
+			got[ev.Type] = ev.EventID
+		}
+
+		for typ, id := range want {
+			if got[typ] != id {
+				t.Errorf("%s: %s = %s, ожидали %s (отвергнутые и soft-failed - не состояние)", name, typ, got[typ], id)
+			}
+		}
+	}
+}
+
 // TestSafePositionSkipsUncommitted — выданный, но не закоммиченный номер не
 // попадает в безопасную позицию: /sync не перескочит его.
 func TestSafePositionSkipsUncommitted(t *testing.T) {

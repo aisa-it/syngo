@@ -50,6 +50,12 @@ type SyncLoadOptions struct {
 	// полной загрузке берется только с членством отправителей порции и самого
 	// пользователя, фильтром в SQL.
 	LazyMembers bool
+	// Upper - зафиксированная верхняя граница ответа (next_batch): события новее
+	// не читаются вовсе, ограничение - в SQL до LIMIT. Раньше окно читалось без
+	// границы и обрезалось после: события, записанные во время сборки ответа,
+	// вытесняли из окна более старые, а limited оставался false - дыра без
+	// пометки. 0 - без границы.
+	Upper int64
 }
 
 // SyncData — загруженный срез данных для будущего ответа /sync.
@@ -118,12 +124,20 @@ func (l *SyncDataLoader) LoadWith(
 		roomIDs = append(roomIDs, memberships[i].RoomID)
 	}
 
-	// Верхняя граница по комнате: leave/ban отдают события только до выхода.
+	// Верхняя граница по комнате: зафиксированная граница ответа, а для
+	// leave/ban - еще и позиция выхода (события только до него).
 	upper := make(map[string]int64, len(memberships))
 
 	for i := range memberships {
-		if memberships[i].LeaveStream > 0 && memberships[i].Membership != "join" {
-			upper[memberships[i].RoomID] = memberships[i].LeaveStream
+		bound := opts.Upper
+
+		if leave := memberships[i].LeaveStream; leave > 0 && memberships[i].Membership != "join" &&
+			(bound <= 0 || leave < bound) {
+			bound = leave
+		}
+
+		if bound > 0 {
+			upper[memberships[i].RoomID] = bound
 		}
 	}
 
@@ -150,7 +164,7 @@ func (l *SyncDataLoader) LoadWith(
 		}
 
 		if len(fresh) > 0 {
-			full, err := l.store.EventsSince(ctx, fresh, 0, perRoomLimit, nil)
+			full, err := l.store.EventsSince(ctx, fresh, 0, perRoomLimit, upper)
 			if err != nil {
 				return SyncData{}, fmt.Errorf("sync: newly joined rooms: %w", err)
 			}

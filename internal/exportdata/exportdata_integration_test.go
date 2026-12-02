@@ -397,3 +397,105 @@ func TestExportAfterStream(t *testing.T) {
 		t.Fatalf("медиа после cutover: %s", out.String())
 	}
 }
+
+// TestExportFlagsExcludedEvents — отклоненные, soft-failed и outlier из auth
+// chain выгружаются с признаками дампа (импорт положит их в excluded_events),
+// а outlier из send_join, входящий в текущее состояние, - обычным событием:
+// room_state ссылается только на events. Раньше все они выгружались обычными и
+// после повторного импорта попадали в timeline.
+func TestExportFlagsExcludedEvents(t *testing.T) {
+	src := freshDB(t)
+	ctx := context.Background()
+
+	const roomID = "!flags:remote.test"
+
+	if _, err := src.Pool().Exec(ctx, `INSERT INTO rooms (room_id, creator) VALUES ($1, '@a:remote.test')`, roomID); err != nil {
+		t.Fatalf("room: %v", err)
+	}
+
+	seed := []struct {
+		id, typ, stateKey, rejected  string
+		outlier, softFailed, inState bool
+	}{
+		{"$message", "m.room.message", "", "", false, false, false},
+		{"$rejected", "m.room.name", "-", "auth_error", true, false, false},
+		{"$softfail", "m.room.topic", "-", "", true, true, false},
+		{"$authchain", "m.room.power_levels", "-", "", true, false, false},
+		{"$joinstate", "m.room.create", "-", "", true, false, true},
+	}
+
+	for i, ev := range seed {
+		var stateKey, rejected any
+		if ev.stateKey == "-" {
+			stateKey = ""
+		}
+
+		if ev.rejected != "" {
+			rejected = ev.rejected
+		}
+
+		if _, err := src.Pool().Exec(ctx, `
+			INSERT INTO events (event_id, room_id, type, sender, state_key, content, depth, origin_server_ts, origin,
+			                    outlier, soft_failed, rejected_reason)
+			VALUES ($1, $2, $3, '@a:remote.test', $4, '{}', $5, $5, 'remote.test', $6, $7, $8)`,
+			ev.id, roomID, ev.typ, stateKey, i+1, ev.outlier, ev.softFailed, rejected); err != nil {
+			t.Fatalf("seed %s: %v", ev.id, err)
+		}
+
+		if ev.inState {
+			if _, err := src.Pool().Exec(ctx, `
+				INSERT INTO room_state (room_id, type, state_key, event_id) VALUES ($1, $2, '', $3)`,
+				roomID, ev.typ, ev.id); err != nil {
+				t.Fatalf("state %s: %v", ev.id, err)
+			}
+		}
+	}
+
+	var dump bytes.Buffer
+	if _, err := exportdata.New(src.Pool(), exportdata.Options{BatchSize: 2}).Run(ctx, &dump); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	type flags struct {
+		Kind           string  `json:"kind"`
+		EventID        string  `json:"event_id"`
+		Outlier        bool    `json:"outlier"`
+		SoftFailed     bool    `json:"soft_failed"`
+		RejectedReason *string `json:"rejected_reason"`
+	}
+
+	got := map[string]string{}
+
+	for _, line := range strings.Split(strings.TrimSpace(dump.String()), "\n") {
+		var rec flags
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("dump line: %v", err)
+		}
+
+		if rec.Kind != "event" {
+			continue
+		}
+
+		switch {
+		case rec.RejectedReason != nil:
+			got[rec.EventID] = "rejected"
+		case rec.SoftFailed:
+			got[rec.EventID] = "soft_failed"
+		case rec.Outlier:
+			got[rec.EventID] = "outlier"
+		default:
+			got[rec.EventID] = "event"
+		}
+	}
+
+	want := map[string]string{
+		"$message": "event", "$rejected": "rejected", "$softfail": "soft_failed",
+		"$authchain": "outlier", "$joinstate": "event",
+	}
+
+	for id, kind := range want {
+		if got[id] != kind {
+			t.Errorf("%s выгружено как %q, ожидали %q", id, got[id], kind)
+		}
+	}
+}

@@ -223,6 +223,13 @@ func run() error {
 
 		go worker.Run(workerCtx, 5*time.Second)
 
+		// Постановка в очередь будит воркер сразу (LISTEN/NOTIFY после коммита);
+		// таймер Run остается страховкой. Раньше событие для других серверов
+		// ждало отправки до 5 секунд.
+		if db != nil {
+			go listenOutbox(workerCtx, db, worker, log)
+		}
+
 		// Очередь видна в /metrics и /health/ready.
 		srv.SetOutboxStats(db.OutboxMetrics)
 
@@ -323,6 +330,25 @@ func run() error {
 const activityCloseTimeout = 5 * time.Second
 
 // closeActivity останавливает фоновый сброс отметок активности и пишет накопленное.
+// listenOutbox держит подписку на постановки в outbox и будит воркер; при
+// обрыве соединения переподключается, пока жив ctx.
+func listenOutbox(ctx context.Context, db *store.DB, worker *outbox.Worker, log *slog.Logger) {
+	for ctx.Err() == nil {
+		err := db.ListenOutbox(ctx, worker.Wake)
+		if ctx.Err() != nil {
+			return
+		}
+
+		log.Warn("federation outbox: listen failed, retrying", "error", err)
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
 func closeActivity(activity *store.Activity, log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), activityCloseTimeout)
 	defer cancel()

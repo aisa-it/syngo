@@ -176,9 +176,23 @@ func TestToDeviceEndToEnd(t *testing.T) {
 		t.Fatalf("тип события: %s", first.ToDevice.Events[0].Type)
 	}
 
-	second := syncOnce(t, server, bob)
+	// Без подтверждения (повтор initial sync, например после потерянного
+	// ответа) сообщение приходит снова: удаляется только то, что клиент
+	// подтвердил закладкой в since.
+	retry := syncOnce(t, server, bob)
+	if len(retry.ToDevice.Events) != 1 {
+		t.Fatalf("повтор без since: %d to-device событий, ожидали 1 (неподтвержденное не удаляется)",
+			len(retry.ToDevice.Events))
+	}
+
+	second := syncSince(t, server, bob, retry.NextBatch)
 	if len(second.ToDevice.Events) != 0 {
-		t.Fatalf("второй /sync без since не должен дублировать to-device: %d", len(second.ToDevice.Events))
+		t.Fatalf("/sync с since после доставки не должен дублировать to-device: %d", len(second.ToDevice.Events))
+	}
+
+	// Подтвержденное удалено: даже initial sync его больше не отдает.
+	if again := syncOnce(t, server, bob); len(again.ToDevice.Events) != 0 {
+		t.Fatalf("подтвержденный to-device вернулся в initial sync: %d", len(again.ToDevice.Events))
 	}
 
 	// OTK: загружаем один ключ — счётчик в /sync должен стать 1.
@@ -247,10 +261,12 @@ func TestToDevicePagination(t *testing.T) {
 	}
 
 	delivered := 0
+	since := ""
 
 	for round := 0; round < 3; round++ {
-		resp := syncOnce(t, server, bob)
+		resp := syncSince(t, server, bob, since)
 		delivered += len(resp.ToDevice.Events)
+		since = resp.NextBatch
 
 		if delivered == total {
 			break
@@ -262,7 +278,7 @@ func TestToDevicePagination(t *testing.T) {
 	}
 
 	// После полной доставки очередь пуста и новых сообщений нет.
-	final := syncOnce(t, server, bob)
+	final := syncSince(t, server, bob, since)
 	if len(final.ToDevice.Events) != 0 {
 		t.Fatalf("после полной доставки пришло ещё %d сообщений", len(final.ToDevice.Events))
 	}
@@ -272,7 +288,19 @@ func TestToDevicePagination(t *testing.T) {
 func syncOnce(t *testing.T, server *Server, token string) syncResponse {
 	t.Helper()
 
-	rec := do(t, server, http.MethodGet, "/_matrix/client/v3/sync?timeout=0", "", token)
+	return syncSince(t, server, token, "")
+}
+
+// syncSince - /sync без long-poll с since (пустой - initial sync).
+func syncSince(t *testing.T, server *Server, token, since string) syncResponse {
+	t.Helper()
+
+	path := "/_matrix/client/v3/sync?timeout=0"
+	if since != "" {
+		path += "&since=" + url.QueryEscape(since)
+	}
+
+	rec := do(t, server, http.MethodGet, path, "", token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("sync: %d %s", rec.Code, rec.Body.String())
 	}
@@ -346,7 +374,7 @@ func TestSyncToDeviceEmptyQueueThenSend(t *testing.T) {
 		t.Fatalf("ожидали 1 to-device событие после отправки, получили %d", len(next.ToDevice.Events))
 	}
 
-	third := syncOnce(t, server, bob)
+	third := syncSince(t, server, bob, next.NextBatch)
 	if len(third.ToDevice.Events) != 0 {
 		t.Fatalf("повторная доставка: %d событий", len(third.ToDevice.Events))
 	}

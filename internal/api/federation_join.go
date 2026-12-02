@@ -436,7 +436,11 @@ func (s *Server) applyMembershipEvent(ctx context.Context, pdu store.FedPDU, ori
 			INSERT INTO room_memberships (event_id, room_id, user_id, sender, membership)
 			VALUES ($1,$2,$3,$4,$5)
 			ON CONFLICT (room_id, user_id) DO UPDATE
-			SET event_id = EXCLUDED.event_id, membership = EXCLUDED.membership`,
+			SET event_id = CASE WHEN room_memberships.membership = 'join' AND EXCLUDED.membership = 'join'
+			                    THEN room_memberships.event_id ELSE EXCLUDED.event_id END,
+			    sender = CASE WHEN room_memberships.membership = 'join' AND EXCLUDED.membership = 'join'
+			                  THEN room_memberships.sender ELSE EXCLUDED.sender END,
+			    membership = EXCLUDED.membership`,
 			pdu.EventID, pdu.RoomID, *pdu.StateKey, pdu.Sender, membership); err != nil {
 			return err
 		}

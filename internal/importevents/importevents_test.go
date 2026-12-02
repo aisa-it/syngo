@@ -363,6 +363,36 @@ func TestImportRowErrorQuarantine(t *testing.T) {
 	}
 }
 
+// TestImportRowErrorExcludedCounters - плохая строка отклоненного события
+// снимается со счетчика Excluded, куда оно попало при чтении, а не с ByType:
+// раньше в отчете появлялось «m.room.message: -1».
+func TestImportRowErrorExcludedCounters(t *testing.T) {
+	t.Parallel()
+
+	writer := rowErrorWriter{newFakeWriter("!r:test.local")}
+	importer := importevents.New(writer, importevents.Options{BatchSize: 10, ProgressEvery: -1})
+
+	rejected := strings.Replace(record(t, "event", "!r:test.local", "$poison", "m.room.message", 2),
+		`"kind":"event"`, `"kind":"event","rejected_reason":"auth"`, 1)
+
+	dump := record(t, "event", "!r:test.local", "$ok1", "m.room.message", 1) + "\n" + rejected
+
+	report, err := importer.Import(context.Background(), strings.NewReader(dump))
+	if err != nil {
+		t.Fatalf("ошибка строки не должна ронять импорт: %v", err)
+	}
+
+	for typ, n := range report.ByType {
+		if n < 0 {
+			t.Fatalf("счетчик %s = %d (%s)", typ, n, report.Text())
+		}
+	}
+
+	if report.ByType["m.room.message"] != 1 || report.Excluded[importevents.ExcludedRejected] != 0 || report.Bad != 1 {
+		t.Fatalf("отчет: ByType=%v Excluded=%v Bad=%d", report.ByType, report.Excluded, report.Bad)
+	}
+}
+
 func TestSanitizeContent(t *testing.T) {
 	t.Parallel()
 

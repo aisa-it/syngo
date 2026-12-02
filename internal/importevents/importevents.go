@@ -613,7 +613,15 @@ func (s *Session) insertOneByOne(ctx context.Context, classifier RowErrorClassif
 				return fmt.Errorf("import events: строка %d: %w", item.line, err)
 			}
 
-			s.report.ByType[item.event.Type]--
+			// Счетчик - тот же, в который событие попало при чтении: отклоненные,
+			// soft-failed и outlier считались в Excluded, а не в ByType (там
+			// счетчик уходил в минус).
+			if item.event.Excluded != "" {
+				s.report.Excluded[item.event.Excluded]--
+			} else {
+				s.report.ByType[item.event.Type]--
+			}
+
 			s.bad(item.line, string(item.raw), fmt.Sprintf("строка %d: %s: %v", item.line, item.event.EventID, err))
 
 			continue

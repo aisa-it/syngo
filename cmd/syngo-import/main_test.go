@@ -276,3 +276,31 @@ func TestImportReportAndContinueOnError(t *testing.T) {
 		}
 	}
 }
+
+// TestOwnedByServer — при -server-name данные локального пользователя
+// импортируются, даже если упоминают чужую комнату или отправителя, а членство
+// отбирается по пользователю и комнате, не по отправителю.
+func TestOwnedByServer(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		record dumpRecord
+		want   bool
+	}{
+		{"бэкап ключа федеративной комнаты", dumpRecord{Kind: "room_key", UserID: "@alice:test.local", RoomID: "!abc:matrix.org"}, true},
+		{"account data федеративной комнаты", dumpRecord{Kind: "account_data", UserID: "@alice:test.local", RoomID: "!abc:matrix.org"}, true},
+		{"отметка прочтения в чужой комнате", dumpRecord{Kind: "receipt", UserID: "@alice:test.local", RoomID: "!abc:matrix.org"}, true},
+		{"данные чужого пользователя", dumpRecord{Kind: "room_key", UserID: "@bob:other.org", RoomID: "!r:test.local"}, false},
+		{"приглашение от чужого в нашу комнату", dumpRecord{Kind: "membership", UserID: "@alice:test.local", RoomID: "!r:test.local", Sender: "@bob:other.org"}, true},
+		{"членство в чужой комнате", dumpRecord{Kind: "membership", UserID: "@alice:test.local", RoomID: "!abc:matrix.org"}, false},
+		{"членство чужого пользователя", dumpRecord{Kind: "membership", UserID: "@bob:other.org", RoomID: "!r:test.local"}, false},
+		{"чужая комната", dumpRecord{Kind: "room", RoomID: "!abc:matrix.org", Creator: "@bob:matrix.org"}, false},
+	}
+
+	for _, tc := range cases {
+		if got := ownedByServer(&tc.record, "test.local"); got != tc.want {
+			t.Errorf("%s: ownedByServer = %v, ожидали %v", tc.name, got, tc.want)
+		}
+	}
+}

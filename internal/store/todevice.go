@@ -106,6 +106,10 @@ func (db *DB) SendToDeviceFederated(
 			destination, string(edu)); err != nil {
 			return false, fmt.Errorf("store: to-device edu %s: %w", destination, err)
 		}
+
+		if err := notifyOutbox(ctx, tx); err != nil {
+			return false, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -542,6 +542,8 @@ func (s *RoomStore) StateAtStream(ctx context.Context, roomID string, pos int64)
 		       coalesce(e.redacted_by,'')
 		FROM events e
 		WHERE e.room_id = $1 AND e.state_key IS NOT NULL AND e.stream_ordering <= $2
+		  -- отвергнутые и soft-failed события федерации в состояние не входят
+		  AND e.rejected_reason IS NULL AND NOT e.soft_failed
 		ORDER BY e.type, e.state_key, e.stream_ordering DESC`
 
 	rows, err := s.db.pool.Query(ctx, query, roomID, pos)
@@ -617,12 +619,20 @@ func applyEventSideEffects(ctx context.Context, tx pgx.Tx, event core.Event) err
 		return nil
 	}
 
+	// join -> join (смена displayname/avatar) не сдвигает event_id: по нему
+	// /sync, sliding sync, push и device lists считают момент входа. Раньше
+	// смена профиля делала все комнаты пользователя «только что вступившими».
 	const upsertMembership = `
 		INSERT INTO room_memberships (event_id, room_id, user_id, sender, membership)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (room_id, user_id) DO UPDATE
-		SET event_id = EXCLUDED.event_id, sender = EXCLUDED.sender,
-		    membership = EXCLUDED.membership, created_at = now(),
+		SET event_id = CASE WHEN room_memberships.membership = 'join' AND EXCLUDED.membership = 'join'
+		                    THEN room_memberships.event_id ELSE EXCLUDED.event_id END,
+		    sender = CASE WHEN room_memberships.membership = 'join' AND EXCLUDED.membership = 'join'
+		                  THEN room_memberships.sender ELSE EXCLUDED.sender END,
+		    created_at = CASE WHEN room_memberships.membership = 'join' AND EXCLUDED.membership = 'join'
+		                      THEN room_memberships.created_at ELSE now() END,
+		    membership = EXCLUDED.membership,
 		    -- новое членство снимает «забыто» (forget относится к прошлому выходу)
 		    forgotten = false`
 

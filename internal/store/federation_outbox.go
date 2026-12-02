@@ -81,7 +81,7 @@ func (db *DB) EnqueueOutbox(ctx context.Context, destination string, pdu []byte)
 		return fmt.Errorf("store: enqueue outbox %s: %w", destination, err)
 	}
 
-	return nil
+	return notifyOutbox(ctx, db.pool)
 }
 
 // EnqueueEDU ставит EDU в outbox для каждого destination. EDU не
@@ -110,7 +110,7 @@ func (db *DB) EnqueueEDU(ctx context.Context, destinations []string, edu []byte)
 		return fmt.Errorf("store: enqueue edu: %w", err)
 	}
 
-	return nil
+	return notifyOutbox(ctx, db.pool)
 }
 
 // OutboxDestinations возвращает destination'ы с готовыми к отправке элементами:
@@ -635,6 +635,10 @@ func (db *DB) enqueueEventTx(ctx context.Context, tx pgx.Tx, ev outboxEvent, bef
 			SELECT d, $2, $3, $4 FROM unnest($1::text[]) AS d`,
 			destinations, ev.EventID, ev.RoomID, ev.StreamOrdering); err != nil {
 			return fmt.Errorf("store: enqueue event %s: %w", ev.EventID, err)
+		}
+
+		if err := notifyOutbox(ctx, tx); err != nil {
+			return err
 		}
 	}
 

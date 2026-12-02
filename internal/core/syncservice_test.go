@@ -67,6 +67,24 @@ func (m *memSyncStores) DeleteToDevice(_ context.Context, ids []int64) error {
 	return m.err
 }
 
+func (m *memSyncStores) DeleteToDeviceUpTo(_ context.Context, _, _ string, upTo int64) error {
+	kept := m.pending[:0]
+
+	for _, ev := range m.pending {
+		if ev.StreamPos <= upTo {
+			m.deleted = append(m.deleted, ev.ID)
+
+			continue
+		}
+
+		kept = append(kept, ev)
+	}
+
+	m.pending = kept
+
+	return m.err
+}
+
 func (m *memSyncStores) DeviceListChangesFor(context.Context, string, int64, int64) ([]string, error) {
 	return m.changed, m.err
 }
@@ -173,6 +191,18 @@ func TestSyncServiceQueues(t *testing.T) {
 
 	if err := svc.DeleteToDevice(ctx, ids); err != nil || fmt.Sprint(st.deleted) != "[2 3]" {
 		t.Fatalf("удаление: %v %v", st.deleted, err)
+	}
+
+	// Подтверждение закладкой: удаляется все до нее включительно, закладка 0 -
+	// ничего (initial sync или токен Synapse).
+	st.deleted = nil
+
+	if err := svc.AckToDevice(ctx, alice, "DEV", 0); err != nil || len(st.deleted) != 0 {
+		t.Fatalf("подтверждение без закладки удалило %v (%v)", st.deleted, err)
+	}
+
+	if err := svc.AckToDevice(ctx, alice, "DEV", 7); err != nil || fmt.Sprint(st.deleted) != "[1 3]" {
+		t.Fatalf("подтверждение до 7: удалено %v (%v), ожидали [1 3]", st.deleted, err)
 	}
 
 	if changed, err := svc.DeviceListChanges(ctx, alice, 1, 9); err != nil || fmt.Sprint(changed) != "["+bob+"]" {

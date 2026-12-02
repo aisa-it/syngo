@@ -1,6 +1,7 @@
 package core
 
 import (
+	"container/heap"
 	"context"
 	"slices"
 	"sort"
@@ -164,14 +165,7 @@ func ApplyRoomEvents(
 
 	app := &roomApply{ctx: ctx, tx: tx, roomID: roomID, algorithm: state.AlgorithmFor(version), result: &result}
 
-	sorted := append([]state.Event(nil), events...)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		if sorted[i].Depth != sorted[j].Depth {
-			return sorted[i].Depth < sorted[j].Depth
-		}
-
-		return sorted[i].ID < sorted[j].ID
-	})
+	sorted := sortParentsFirst(events)
 
 	ids := make([]string, 0, len(sorted))
 	for i := range sorted {
@@ -568,4 +562,111 @@ func (a *roomApply) stateBefore(
 
 		return before, "", err
 	}
+}
+
+// sortParentsFirst упорядочивает события пачки так, что событие идет после
+// своих prev_events из этой же пачки (топологический порядок), а среди
+// готовых - по depth, затем по event_id (детерминированно).
+//
+// Раньше пачка сортировалась только по заявленному depth: удаленный сервер мог
+// занизить depth потомка, тот обрабатывался раньше родителя, проверялся по
+// текущему состоянию комнаты вместо состояния после родителя, а родитель потом
+// попадал в forward extremities рядом с ссылающимся на него потомком.
+func sortParentsFirst(events []state.Event) []state.Event {
+	index := make(map[string]int, len(events))
+	for i := range events {
+		index[events[i].ID] = i
+	}
+
+	pending := make([]int, len(events))
+	children := make([][]int, len(events))
+
+	for i := range events {
+		seen := make(map[string]struct{}, len(events[i].Prev))
+
+		for _, prevID := range events[i].Prev {
+			parent, ok := index[prevID]
+			if _, dup := seen[prevID]; !ok || dup || parent == i {
+				continue
+			}
+
+			seen[prevID] = struct{}{}
+			pending[i]++
+			children[parent] = append(children[parent], i)
+		}
+	}
+
+	less := func(a, b int) bool {
+		if events[a].Depth != events[b].Depth {
+			return events[a].Depth < events[b].Depth
+		}
+
+		return events[a].ID < events[b].ID
+	}
+
+	ready := &eventHeap{less: less}
+
+	for i := range events {
+		if pending[i] == 0 {
+			heap.Push(ready, i)
+		}
+	}
+
+	out := make([]state.Event, 0, len(events))
+	placed := make([]bool, len(events))
+
+	for ready.Len() > 0 {
+		i, _ := heap.Pop(ready).(int)
+		out = append(out, events[i])
+		placed[i] = true
+
+		for _, child := range children[i] {
+			pending[child]--
+			if pending[child] == 0 {
+				heap.Push(ready, child)
+			}
+		}
+	}
+
+	// Цикл в prev_events (невозможен при event_id-хешах, но пачка - чужие
+	// данные): оставшиеся - в прежнем порядке по depth.
+	if len(out) < len(events) {
+		rest := make([]int, 0, len(events)-len(out))
+		for i := range events {
+			if !placed[i] {
+				rest = append(rest, i)
+			}
+		}
+
+		sort.Slice(rest, func(a, b int) bool { return less(rest[a], rest[b]) })
+
+		for _, i := range rest {
+			out = append(out, events[i])
+		}
+	}
+
+	return out
+}
+
+// eventHeap - индексы событий, готовых к обработке, по less.
+type eventHeap struct {
+	items []int
+	less  func(a, b int) bool
+}
+
+func (h *eventHeap) Len() int           { return len(h.items) }
+func (h *eventHeap) Less(i, j int) bool { return h.less(h.items[i], h.items[j]) }
+func (h *eventHeap) Swap(i, j int)      { h.items[i], h.items[j] = h.items[j], h.items[i] }
+
+func (h *eventHeap) Push(x any) {
+	if i, ok := x.(int); ok {
+		h.items = append(h.items, i)
+	}
+}
+
+func (h *eventHeap) Pop() any {
+	last := h.items[len(h.items)-1]
+	h.items = h.items[:len(h.items)-1]
+
+	return last
 }

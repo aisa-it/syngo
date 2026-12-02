@@ -312,3 +312,76 @@ func TestOutboxFailureModes(t *testing.T) {
 		t.Fatalf("last_successful_stream_ordering = %d err=%v", last, err)
 	}
 }
+
+// TestListenOutboxWakesAfterEnqueue — постановка в outbox будит слушателя
+// (LISTEN/NOTIFY), а постановка в транзакции - только после ее коммита:
+// воркер не просыпается раньше, чем строка станет видна.
+func TestListenOutboxWakesAfterEnqueue(t *testing.T) {
+	db := freshOutboxDB(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	woken := make(chan struct{}, 16)
+	listening := make(chan error, 1)
+
+	go func() {
+		listening <- db.ListenOutbox(ctx, func() { woken <- struct{}{} })
+	}()
+
+	waitWake := func(within time.Duration) bool {
+		select {
+		case <-woken:
+			return true
+		case err := <-listening:
+			t.Fatalf("ListenOutbox завершился: %v", err)
+		case <-time.After(within):
+		}
+
+		return false
+	}
+
+	// Слушатель подписывается асинхронно: повторяем постановку, пока не
+	// разбудит (подписка до первого NOTIFY не гарантирована).
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if err := db.EnqueueEDU(ctx, []string{"remote.test"}, []byte(`{"edu_type":"m.typing","content":{}}`)); err != nil {
+			t.Fatalf("EnqueueEDU: %v", err)
+		}
+
+		if waitWake(500 * time.Millisecond) {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("постановка EDU не разбудила слушателя outbox")
+		}
+	}
+
+	for len(woken) > 0 {
+		<-woken
+	}
+
+	tx, err := db.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `SELECT pg_notify('syngo_federation_outbox', '')`); err != nil {
+		t.Fatal(err)
+	}
+
+	if waitWake(300 * time.Millisecond) {
+		t.Fatal("уведомление пришло до коммита транзакции постановки")
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if !waitWake(5 * time.Second) {
+		t.Fatal("после коммита транзакции постановки слушатель не проснулся")
+	}
+}

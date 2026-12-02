@@ -873,3 +873,36 @@ type senderFunc func(ctx context.Context, destination, method, path string, body
 func (f senderFunc) Send(ctx context.Context, destination, method, path string, body []byte) (resp []byte, status int, err error) {
 	return f(ctx, destination, method, path, body)
 }
+
+// TestWakeSendsWithoutWaitingForTicker — Wake (постановка в очередь) запускает
+// проход сразу: событие уходит, не дожидаясь таймера Run. Раньше каждое событие
+// для других серверов ждало до 5 секунд.
+func TestWakeSendsWithoutWaitingForTicker(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore()
+	sender := &fakeSender{code: 200, body: []byte(`{"pdus":{}}`)}
+	worker := outbox.New(st, sender, outbox.Options{Origin: "test.local", Logger: quiet()})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go worker.Run(ctx, time.Hour)
+
+	st.add("remote.test")
+	worker.Wake()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for st.left("remote.test") > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("после Wake элемент не отправлен (воркер ждет таймер)")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Сигналы схлопываются и не блокируют вызывающего.
+	for range 10 {
+		worker.Wake()
+	}
+}
