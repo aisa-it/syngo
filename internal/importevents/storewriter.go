@@ -18,8 +18,14 @@ type StoreWriter struct{ DB *store.DB }
 // NewStoreWriter создает писателя в PostgreSQL.
 func NewStoreWriter(db *store.DB) StoreWriter { return StoreWriter{DB: db} }
 
-// InsertEvents пишет пачку событий: обычные - в events, отклоненные,
-// soft-failed и outlier - в excluded_events.
+// InsertEvents пишет пачку событий: обычные - в events, outlier - в events с
+// outlier (вне timeline), отклоненные и soft-failed - в excluded_events.
+//
+// Раньше outlier тоже уходили в excluded_events. Но в Synapse так хранится
+// состояние комнаты, полученное при входе по федерации (send_join): на эти
+// события ссылается current_state_events, а room_state syngo может ссылаться
+// только на events. У комнат, созданных на других серверах, терялись create,
+// power_levels и участники.
 func (w StoreWriter) InsertEvents(ctx context.Context, events []Event) (int64, error) {
 	rows := make([]store.EventRow, 0, len(events))
 
@@ -28,7 +34,7 @@ func (w StoreWriter) InsertEvents(ctx context.Context, events []Event) (int64, e
 	for i := range events {
 		ev := events[i]
 
-		if ev.Excluded != "" {
+		if ev.Excluded != "" && ev.Excluded != ExcludedOutlier {
 			excluded = append(excluded, store.ExcludedEventRow{
 				EventID: ev.EventID, RoomID: ev.RoomID, Type: ev.Type, Sender: ev.Sender,
 				StateKey: ev.StateKey, Reason: ev.Excluded, RejectedReason: ev.RejectedReason,
@@ -56,6 +62,7 @@ func (w StoreWriter) InsertEvents(ctx context.Context, events []Event) (int64, e
 			Signatures:     ev.Signatures,
 			Hashes:         ev.Hashes,
 			Redacts:        ev.Redacts,
+			Outlier:        ev.Excluded == ExcludedOutlier,
 		})
 	}
 

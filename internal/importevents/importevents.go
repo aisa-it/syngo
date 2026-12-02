@@ -203,8 +203,10 @@ type Event struct {
 	Hashes     []byte
 	// Redacts - цель m.room.redaction (top-level redacts до v11, content.redacts в v11).
 	Redacts string
-	// Excluded - причина, по которой событие не входит в timeline и состояние
-	// (ExcludedRejected, ...); пусто - обычное событие.
+	// Excluded - причина, по которой событие не входит в timeline
+	// (ExcludedRejected, ...); пусто - обычное событие. Отклоненные и
+	// soft-failed не входят и в состояние; outlier (state и auth chain из
+	// send_join) - входят и пишутся в events с outlier.
 	Excluded       string
 	RejectedReason *string
 }

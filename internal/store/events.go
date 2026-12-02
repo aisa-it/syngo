@@ -176,6 +176,10 @@ type EventRow struct {
 	// Redacts - цель, если событие - m.room.redaction: запись в redactions,
 	// применение - ApplyPendingRedactions после импорта.
 	Redacts string
+	// Outlier - событие вне timeline (state и auth chain из send_join источника):
+	// хранится в events с outlier, как свои outlier syngo, чтобы на него могли
+	// ссылаться room_state и auth_events.
+	Outlier bool
 }
 
 // SyncStreamOrdering поднимает sequence events_stream_ordering_seq до максимума,
@@ -220,9 +224,9 @@ func (db *DB) InsertEvents(ctx context.Context, events []EventRow) (int64, error
 	const query = `
 		INSERT INTO events (event_id, room_id, type, sender, state_key, content,
 		                    prev_events, auth_events, depth, origin_server_ts, origin, stream_ordering,
-		                    pdu_json, signatures, hashes)
+		                    pdu_json, signatures, hashes, outlier)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-		        coalesce($12, nextval('events_stream_ordering_seq')), $13, $14, $15)
+		        coalesce($12, nextval('events_stream_ordering_seq')), $13, $14, $15, $16)
 		ON CONFLICT (event_id) DO NOTHING`
 
 	// auth-цепочка (event_auth) и связь redaction с целью - в той же пачке:
@@ -264,7 +268,7 @@ func (db *DB) InsertEvents(ctx context.Context, events []EventRow) (int64, error
 
 		batch.Queue(query, ev.EventID, ev.RoomID, ev.Type, ev.Sender, ev.StateKey, ev.Content,
 			prev, auth, ev.Depth, ev.OriginServerTS, ev.Origin, stream,
-			nullText(ev.PDUJSON), nullJSON(ev.Signatures), nullJSON(ev.Hashes))
+			nullText(ev.PDUJSON), nullJSON(ev.Signatures), nullJSON(ev.Hashes), ev.Outlier)
 		kinds = append(kinds, true)
 
 		if len(auth) > 0 {
@@ -272,7 +276,9 @@ func (db *DB) InsertEvents(ctx context.Context, events []EventRow) (int64, error
 			kinds = append(kinds, false)
 		}
 
-		if ev.Redacts != "" {
+		// redaction-outlier не применяется: как у источника, удаление действует
+		// только между событиями timeline.
+		if ev.Redacts != "" && !ev.Outlier {
 			batch.Queue(redactionQuery, ev.EventID, ev.RoomID, ev.Redacts, ev.OriginServerTS)
 			kinds = append(kinds, false)
 		}
