@@ -308,8 +308,8 @@ func (s *SyncStore) StreamPosition(ctx context.Context) (int64, error) {
 var ErrNotImplemented = errors.New("store: not implemented")
 
 // StateAtRoomsStream отдаёт состояние комнат на их позиции stream_ordering одним
-// запросом (контракт ADR-0005: фиксированное число запросов на /sync). Для каждого
-// (room_id, type, state_key) берётся последнее state-событие не позже pos комнаты.
+// запросом (контракт ADR-0005: фиксированное число запросов на /sync): состояние
+// после последнего события timeline не позже pos (см. stateAtPositions).
 func (s *SyncStore) StateAtRoomsStream(
 	ctx context.Context, positions map[string]int64,
 ) (map[string][]core.Event, error) {
@@ -319,6 +319,77 @@ func (s *SyncStore) StateAtRoomsStream(
 // StateAtRoomsStreamMembers - StateAtRoomsStream, где m.room.member берется
 // только для members (nil - все): lazy_load_members в initial sync.
 func (s *SyncStore) StateAtRoomsStreamMembers(
+	ctx context.Context, positions map[string]int64, members []string,
+) (map[string][]core.Event, error) {
+	return s.db.stateAtPositions(ctx, positions, members)
+}
+
+// stateAtPositionsQuery - состояние комнат на позициях stream_ordering.
+//
+// Опорное событие комнаты - последнее событие timeline не позже pos (не
+// outlier, не отклоненное); состояние - его группа состояния после события
+// (event_state_groups, цепочка дельт prev_group, ближайшая запись побеждает),
+// то есть разрешенное состояние, как у Synapse (состояние после последнего
+// события окна).
+//
+// Раньше бралось последнее state-событие по (type, state_key) с stream_ordering
+// не позже pos. При входе по федерации auth chain записывается раньше
+// состояния, и старая версия ключа (прежние power_levels, членство) из auth
+// chain, записанная позже текущей, побеждала; форки state resolution тоже не
+// учитывались.
+//
+// Без группы у опорного события (история, импортированная из Synapse, и
+// события до миграции 0044) остается выбор по ключу, но по depth, затем по
+// stream_ordering: в импорте Synapse outlier из auth chain часто получают
+// поздний stream_ordering при малой глубине.
+const stateAtPositionsQuery = `
+	WITH RECURSIVE p AS (
+		SELECT * FROM unnest($1::text[], $2::bigint[]) AS p(room_id, pos)
+	), anchors AS (
+		SELECT p.room_id, p.pos, g.state_group
+		FROM p
+		LEFT JOIN LATERAL (
+			SELECT e.event_id FROM events e
+			WHERE e.room_id = p.room_id AND e.stream_ordering <= p.pos
+			  AND NOT e.outlier AND e.rejected_reason IS NULL AND NOT e.soft_failed
+			ORDER BY e.stream_ordering DESC
+			LIMIT 1
+		) last ON true
+		LEFT JOIN event_state_groups g ON g.event_id = last.event_id AND NOT g.rejected
+	), chain (room_id, id, prev, lvl) AS (
+		SELECT a.room_id, s.id, s.prev_group, 0
+		FROM anchors a JOIN state_groups s ON s.id = a.state_group
+		UNION ALL
+		SELECT c.room_id, s.id, s.prev_group, c.lvl + 1
+		FROM chain c JOIN state_groups s ON s.id = c.prev
+	), grouped AS (
+		SELECT DISTINCT ON (c.room_id, x.type, x.state_key) c.room_id, x.event_id
+		FROM chain c JOIN state_group_entries x ON x.state_group = c.id
+		WHERE $3::text[] IS NULL OR x.type <> 'm.room.member' OR x.state_key = ANY($3::text[])
+		ORDER BY c.room_id, x.type, x.state_key, c.lvl
+	), fallback AS (
+		SELECT DISTINCT ON (e.room_id, e.type, e.state_key) e.room_id, e.event_id
+		FROM anchors a
+		JOIN events e ON e.room_id = a.room_id
+		             AND e.state_key IS NOT NULL
+		             AND e.stream_ordering <= a.pos
+		             -- отвергнутые и soft-failed (outlier с пометкой) - не состояние;
+		             -- outlier из send_join (state до входа) - состояние
+		             AND e.rejected_reason IS NULL AND NOT e.soft_failed
+		WHERE a.state_group IS NULL
+		  AND ($3::text[] IS NULL OR e.type <> 'm.room.member' OR e.state_key = ANY($3::text[]))
+		ORDER BY e.room_id, e.type, e.state_key, e.depth DESC, e.stream_ordering DESC
+	)
+	SELECT e.event_id, e.room_id, e.type, e.sender, e.state_key, e.content, e.prev_events,
+	       e.auth_events, e.depth, e.origin_server_ts, e.origin, e.stream_ordering,
+	       coalesce(e.redacted_by,'')
+	FROM (SELECT room_id, event_id FROM grouped UNION ALL SELECT room_id, event_id FROM fallback) st
+	JOIN events e ON e.event_id = st.event_id
+	ORDER BY e.room_id, e.type, e.state_key`
+
+// stateAtPositions - состояние комнат на позициях positions одним запросом;
+// members != nil - m.room.member только этих пользователей.
+func (db *DB) stateAtPositions(
 	ctx context.Context, positions map[string]int64, members []string,
 ) (map[string][]core.Event, error) {
 	if len(positions) == 0 {
@@ -333,28 +404,10 @@ func (s *SyncStore) StateAtRoomsStreamMembers(
 		streams = append(streams, pos)
 	}
 
-	const query = `
-		SELECT DISTINCT ON (e.room_id, e.type, e.state_key)
-		       e.event_id, e.room_id, e.type, e.sender, e.state_key, e.content, e.prev_events,
-		       e.auth_events, e.depth, e.origin_server_ts, e.origin, e.stream_ordering,
-		       coalesce(e.redacted_by,'')
-		FROM unnest($1::text[], $2::bigint[]) AS p(room_id, pos)
-		JOIN events e ON e.room_id = p.room_id
-		             AND e.state_key IS NOT NULL
-		             AND e.stream_ordering <= p.pos
-		             -- отвергнутые и soft-failed (outlier с пометкой) - не состояние;
-		             -- outlier из send_join (state до входа) - состояние
-		             AND e.rejected_reason IS NULL AND NOT e.soft_failed
-		WHERE $3::text[] IS NULL OR e.type <> 'm.room.member'
-		   OR e.state_key IN (SELECT unnest($3::text[]))
-		ORDER BY e.room_id, e.type, e.state_key, e.stream_ordering DESC`
-
-	rows, err := s.db.pool.Query(ctx, query, roomIDs, streams, members)
+	rows, err := db.pool.Query(ctx, stateAtPositionsQuery, roomIDs, streams, members)
 	if err != nil {
 		return nil, fmt.Errorf("store: state at stream: %w", err)
 	}
-
-	defer rows.Close()
 
 	events, err := scanEventRows(rows)
 	if err != nil {

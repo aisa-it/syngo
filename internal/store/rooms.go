@@ -532,26 +532,15 @@ func (s *RoomStore) MembershipInfo(ctx context.Context, roomID, userID string) (
 	return info, nil
 }
 
-// StateAtStream - состояние комнаты на позиции pos: для каждого (type,
-// state_key) последнее state-событие не позже pos (как StateAtRoomsStream /sync).
+// StateAtStream - состояние комнаты на позиции pos: состояние после последнего
+// события timeline не позже pos (как StateAtRoomsStream /sync, stateAtPositions).
 func (s *RoomStore) StateAtStream(ctx context.Context, roomID string, pos int64) ([]core.Event, error) {
-	const query = `
-		SELECT DISTINCT ON (e.type, e.state_key)
-		       e.event_id, e.room_id, e.type, e.sender, e.state_key, e.content, e.prev_events,
-		       e.auth_events, e.depth, e.origin_server_ts, e.origin, e.stream_ordering,
-		       coalesce(e.redacted_by,'')
-		FROM events e
-		WHERE e.room_id = $1 AND e.state_key IS NOT NULL AND e.stream_ordering <= $2
-		  -- отвергнутые и soft-failed события федерации в состояние не входят
-		  AND e.rejected_reason IS NULL AND NOT e.soft_failed
-		ORDER BY e.type, e.state_key, e.stream_ordering DESC`
-
-	rows, err := s.db.pool.Query(ctx, query, roomID, pos)
+	states, err := s.db.stateAtPositions(ctx, map[string]int64{roomID: pos}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("store: state of %s at %d: %w", roomID, pos, err)
 	}
 
-	return scanEventRows(rows)
+	return states[roomID], nil
 }
 
 // insertEvent пишет событие и возвращает его с назначенным stream_ordering.
