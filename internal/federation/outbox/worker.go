@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aisa-it/syngo/internal/federation/transport"
 	"github.com/aisa-it/syngo/internal/store"
@@ -85,6 +86,9 @@ type Worker struct {
 	mu       sync.Mutex
 	inFlight map[string]struct{}
 	running  sync.WaitGroup
+	// wake - сигнал о постановке в очередь (Wake): проход сразу, не дожидаясь
+	// таймера Run.
+	wake chan struct{}
 }
 
 // New создаёт воркер.
@@ -142,6 +146,16 @@ func New(st Store, sender Sender, opts Options) *Worker {
 		txnPrefix: hex.EncodeToString(prefix[:]),
 		slots:     make(chan struct{}, opts.Concurrency),
 		inFlight:  map[string]struct{}{},
+		wake:      make(chan struct{}, 1),
+	}
+}
+
+// Wake будит Run для внеочередного прохода (новые элементы в очереди).
+// Сигналы схлопываются: проход и так берет все готовое.
+func (w *Worker) Wake() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -192,8 +206,9 @@ func (w *Worker) Drain(ctx context.Context, interval time.Duration) (store.Outbo
 	return stats, ctx.Err()
 }
 
-// Run крутит воркер с заданным интервалом до отмены контекста. Отправки идут
-// в фоне и не обрываются отменой: их дожидается Drain.
+// Run крутит воркер до отмены контекста: проход по Wake (постановка в очередь)
+// и по таймеру interval - страховка пропущенных пробуждений, backoff и
+// повторов. Отправки идут в фоне и не обрываются отменой: их дожидается Drain.
 func (w *Worker) Run(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Second
@@ -203,22 +218,32 @@ func (w *Worker) Run(ctx context.Context, interval time.Duration) {
 	defer ticker.Stop()
 
 	for {
+		tick := false
+
 		select {
 		case <-ctx.Done():
 			return
+		case <-w.wake:
 		case <-ticker.C:
-			if _, err := w.round(ctx, true); err != nil {
-				w.opts.Logger.Warn("federation outbox: tick failed", "error", err)
+			tick = true
+		}
 
-				continue
-			}
+		if _, err := w.round(ctx, true); err != nil {
+			w.opts.Logger.Warn("federation outbox: tick failed", "error", err)
 
-			stats, err := w.store.OutboxMetrics(ctx)
-			if err == nil && stats.Depth > 0 {
-				w.opts.Logger.Info("federation outbox",
-					"depth", stats.Depth, "oldest", stats.Oldest.String(), "attempts", stats.Attempts,
-					"dead_letters", stats.DeadLetters)
-			}
+			continue
+		}
+
+		// Метрики - по таймеру: на каждое пробуждение лог был бы на каждое событие.
+		if !tick {
+			continue
+		}
+
+		stats, err := w.store.OutboxMetrics(ctx)
+		if err == nil && stats.Depth > 0 {
+			w.opts.Logger.Info("federation outbox",
+				"depth", stats.Depth, "oldest", stats.Oldest.String(), "attempts", stats.Attempts,
+				"dead_letters", stats.DeadLetters)
 		}
 	}
 }
@@ -511,7 +536,7 @@ func (w *Worker) accepted(ctx context.Context, destination string, items []store
 			w.opts.Logger.Warn("federation outbox: pdu rejected",
 				"destination", destination, "event_id", eventID, "error", result.Error)
 
-			dead = append(dead, store.OutboxDead{ID: items[i].ID, Reason: "rejected by destination: " + result.Error})
+			dead = append(dead, store.OutboxDead{ID: items[i].ID, Reason: snippet([]byte("rejected by destination: " + result.Error))})
 
 			continue
 		}
@@ -542,7 +567,9 @@ func (w *Worker) failed(ctx context.Context, items []store.OutboxItem, status in
 
 	reason := fmt.Sprintf("HTTP %d", status)
 	if sendErr != nil {
-		reason = sendErr.Error()
+		// Текст ошибки транспорта несет обрезанное тело ответа удаленного
+		// сервера: в БД - только очищенный (snippet).
+		reason = snippet([]byte(sendErr.Error()))
 	}
 
 	limit := w.opts.MaxAttempts
@@ -598,6 +625,8 @@ func (w *Worker) failed(ctx context.Context, items []store.OutboxItem, status in
 func (w *Worker) deadAll(ctx context.Context, items []store.OutboxItem, reason string) error {
 	dead := make([]store.OutboxDead, 0, len(items))
 
+	reason = snippet([]byte(reason))
+
 	for i := range items {
 		dead = append(dead, store.OutboxDead{ID: items[i].ID, Reason: reason})
 	}
@@ -648,13 +677,20 @@ func backoff(attempts int, minDelay, maxDelay time.Duration) time.Duration {
 	return delay
 }
 
-// snippet — тело ответа в одну строку, не длиннее 400 символов.
+// snippet — тело ответа в одну строку, не длиннее 400 символов, валидный
+// UTF-8 без NUL. Текст уходит в last_error и причину dead-letter: раньше он
+// резался по байтам (посреди многобайтного символа), PostgreSQL отвергал такую
+// строку (SQLSTATE 22021), попытка не засчитывалась, и пачка повторялась после
+// каждой аренды бесконечно, не доходя до dead-letter.
 func snippet(body []byte) string {
 	const limit = 400
 
-	text := strings.Join(strings.Fields(string(body)), " ")
-	if len(text) > limit {
-		text = text[:limit] + "…"
+	text := strings.ToValidUTF8(string(body), "\uFFFD")
+	text = strings.ReplaceAll(text, "\x00", "")
+	text = strings.Join(strings.Fields(text), " ")
+
+	if utf8.RuneCountInString(text) > limit {
+		text = string([]rune(text)[:limit]) + "…"
 	}
 
 	if text == "" {
