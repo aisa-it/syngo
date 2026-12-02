@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"testing"
@@ -399,6 +400,138 @@ func TestStateAtStreamSkipsRejected(t *testing.T) {
 				t.Errorf("%s: %s = %s, ожидали %s (отвергнутые и soft-failed - не состояние)", name, typ, got[typ], id)
 			}
 		}
+	}
+}
+
+// TestStateAtStreamUsesStateGroups — состояние на позиции берется из группы
+// состояния после последнего события timeline не позже позиции, а не как
+// последнее state-событие по ключу:
+//   - комната с группами: power_levels выбран разрешением (группа), хотя и
+//     stream_ordering, и depth указывают на другой (проигравший форк, auth
+//     chain из send_join, записанный позже состояния);
+//   - группа - дельта к снимку: ключи собираются по цепочке prev_group;
+//   - lazy_load_members: членство только перечисленных;
+//   - комната без групп (импорт из Synapse): по ключу, depth важнее
+//     stream_ordering - outlier auth chain с поздним stream_ordering не побеждает.
+func TestStateAtStreamUsesStateGroups(t *testing.T) {
+	syncStore := freshSyncStore(t)
+	ctx := context.Background()
+	db := openDB(t)
+	rooms := store.NewRoomStore(db)
+
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		if _, err := db.Pool().Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+
+	const grouped, plain = "!grouped:remote.test", "!plain:remote.test"
+
+	exec(`INSERT INTO rooms (room_id, room_version, creator) VALUES ($1,'10','@bob:remote.test'), ($2,'10','@bob:remote.test')`,
+		grouped, plain)
+
+	type ev struct {
+		id, room, typ, key string
+		stream, depth      int64
+		outlier            bool
+	}
+
+	for _, e := range []ev{
+		// Комната с группами: состояние из send_join (outlier) и вход (timeline).
+		{"$g-create", grouped, "m.room.create", "", 1, 1, true},
+		{"$g-pl-chosen", grouped, "m.room.power_levels", "", 2, 4, true},
+		{"$g-pl-lost", grouped, "m.room.power_levels", "", 3, 5, true}, // auth chain: позже и глубже
+		{"$g-bob", grouped, "m.room.member", "@bob:remote.test", 4, 2, true},
+		{"$g-alice", grouped, "m.room.member", "@alice:test.local", 5, 6, false},
+		{"$g-topic", grouped, "m.room.topic", "", 6, 7, false},
+		{"$g-msg", grouped, "m.room.message", "-", 7, 8, false},
+		// Комната без групп.
+		{"$p-create", plain, "m.room.create", "", 1, 1, true},
+		{"$p-pl-new", plain, "m.room.power_levels", "", 2, 3, true},
+		{"$p-pl-old", plain, "m.room.power_levels", "", 3, 2, true}, // auth chain: позже, но мельче
+		{"$p-alice", plain, "m.room.member", "@alice:test.local", 4, 4, false},
+	} {
+		var stateKey any = e.key
+		if e.key == "-" {
+			stateKey = nil
+		}
+
+		exec(`
+			INSERT INTO events (event_id, room_id, type, sender, state_key, content, depth, origin_server_ts, origin,
+			                    stream_ordering, outlier)
+			VALUES ($1, $2, $3, '@bob:remote.test', $4, '{}', $5, $6, 'remote.test', $6, $7)`,
+			e.id, e.room, e.typ, stateKey, e.depth, e.stream, e.outlier)
+	}
+
+	// Группа после входа alice - снимок разрешенного состояния; после topic -
+	// дельта к нему; сообщение - та же группа.
+	var snapshot, delta int64
+	if err := db.Pool().QueryRow(ctx,
+		`INSERT INTO state_groups (room_id, chain_len) VALUES ($1, 0) RETURNING id`, grouped).Scan(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Pool().QueryRow(ctx,
+		`INSERT INTO state_groups (room_id, prev_group, chain_len) VALUES ($1, $2, 1) RETURNING id`, grouped, snapshot).Scan(&delta); err != nil {
+		t.Fatal(err)
+	}
+
+	exec(`INSERT INTO state_group_entries (state_group, type, state_key, event_id) VALUES
+		($1, 'm.room.create', '', '$g-create'), ($1, 'm.room.power_levels', '', '$g-pl-chosen'),
+		($1, 'm.room.member', '@bob:remote.test', '$g-bob'), ($1, 'm.room.member', '@alice:test.local', '$g-alice'),
+		($2, 'm.room.topic', '', '$g-topic')`, snapshot, delta)
+	exec(`INSERT INTO event_state_groups (event_id, room_id, state_group) VALUES
+		('$g-alice', $1, $2), ('$g-topic', $1, $3), ('$g-msg', $1, $3)`, grouped, snapshot, delta)
+
+	byKey := func(events []core.Event) map[string]string {
+		out := map[string]string{}
+		for _, e := range events {
+			out[e.Type+"|"+*e.StateKey] = e.EventID
+		}
+
+		return out
+	}
+
+	states, err := syncStore.StateAtRoomsStream(ctx, map[string]int64{grouped: 7, plain: 10})
+	if err != nil {
+		t.Fatalf("StateAtRoomsStream: %v", err)
+	}
+
+	want := map[string]string{
+		"m.room.create|": "$g-create", "m.room.power_levels|": "$g-pl-chosen", "m.room.topic|": "$g-topic",
+		"m.room.member|@bob:remote.test": "$g-bob", "m.room.member|@alice:test.local": "$g-alice",
+	}
+
+	if got := byKey(states[grouped]); !maps.Equal(got, want) {
+		t.Errorf("комната с группами: %v\nожидали %v", got, want)
+	}
+
+	if got := byKey(states[plain]); got["m.room.power_levels|"] != "$p-pl-new" || len(got) != 3 {
+		t.Errorf("комната без групп: %v (power_levels ожидали $p-pl-new: глубже, хотя раньше по stream)", got)
+	}
+
+	// До topic - снимок без него.
+	single, err := rooms.StateAtStream(ctx, grouped, 5)
+	if err != nil {
+		t.Fatalf("StateAtStream: %v", err)
+	}
+
+	if got := byKey(single); got["m.room.topic|"] != "" || got["m.room.power_levels|"] != "$g-pl-chosen" || len(got) != 4 {
+		t.Errorf("состояние на позиции 5: %v", got)
+	}
+
+	// lazy_load_members: только alice.
+	lazy, err := syncStore.StateAtRoomsStreamMembers(ctx, map[string]int64{grouped: 7}, []string{"@alice:test.local"})
+	if err != nil {
+		t.Fatalf("StateAtRoomsStreamMembers: %v", err)
+	}
+
+	got := byKey(lazy[grouped])
+	if got["m.room.member|@alice:test.local"] != "$g-alice" || got["m.room.member|@bob:remote.test"] != "" ||
+		got["m.room.power_levels|"] != "$g-pl-chosen" {
+		t.Errorf("lazy members: %v", got)
 	}
 }
 
