@@ -53,7 +53,8 @@ wait_http() {
 
 up() {
   for p in "$SYNAPSE_PORT" "$PG_PORT" "$SYNGO_PORT"; do
-    if ss -ltn | awk '{print $4}' | grep -qE "[:.]$p$"; then echo "порт $p занят" >&2; exit 2; fi
+    # Не через pipe: под pipefail grep -q, выйдя на совпадении, роняет awk по SIGPIPE.
+    if grep -qE "[:.]$p$" < <(ss -ltn | awk '{print $4}'); then echo "порт $p занят" >&2; exit 2; fi
   done
   mkdir -p "$WORK/data" "$WORK/web"
   docker network create "$NET" >/dev/null
