@@ -265,10 +265,13 @@ func synapseState(ctx context.Context, base, token, roomID string) ([]stateRow, 
 	return out, version, nil
 }
 
-// synapseVersion возвращает версию Synapse (пусто, если недоступна).
+// synapseVersion возвращает версию Synapse (пусто, если недоступна). Ответ
+// GET /_matrix/federation/v1/version по спецификации: {"server":{"name","version"}}.
 func synapseVersion(ctx context.Context, base string) string {
 	var payload struct {
-		ServerVersion string `json:"server_version"`
+		Server struct {
+			Version string `json:"version"`
+		} `json:"server"`
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/_matrix/federation/v1/version", http.NoBody)
@@ -291,7 +294,7 @@ func synapseVersion(ctx context.Context, base string) string {
 		return ""
 	}
 
-	return payload.ServerVersion
+	return payload.Server.Version
 }
 
 // diffState сравнивает два состояния по ключу (type, state_key).

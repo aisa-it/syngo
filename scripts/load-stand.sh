@@ -59,7 +59,8 @@ port_of() { echo "${1##*:}"; }
 guard_ports() {
 	local p
 	for p in $(port_of "$LOAD_ADDR") $(port_of "$LOAD_OPS_ADDR"); do
-		if ss -ltn "sport = :$p" 2>/dev/null | grep -q LISTEN; then
+		# Не через pipe: под pipefail grep -q, выйдя на совпадении, роняет ss по SIGPIPE.
+		if grep -q LISTEN < <(ss -ltn "sport = :$p" 2>/dev/null); then
 			die "порт $p уже слушается"
 		fi
 	done
@@ -194,8 +195,7 @@ cmd_up() {
 		nohup "$LOAD_DIR/syngod" >>"$LOAD_DIR/syngod.log" 2>&1 </dev/null &
 	echo $! >"$PID_FILE"
 
-	local i
-	for i in $(seq 1 60); do
+	for _ in $(seq 1 60); do
 		if curl -fsS "http://$LOAD_OPS_ADDR/health/ready" >/dev/null 2>&1; then
 			write_state
 			echo "load-stand: готов (pid $(cat "$PID_FILE")), состояние - $STATE"
@@ -214,10 +214,10 @@ cmd_down() {
 		rm -f "$PID_FILE"
 		return 0
 	fi
-	local pid i
+	local pid
 	pid=$(cat "$PID_FILE")
 	kill -TERM "$pid"
-	for i in $(seq 1 40); do
+	for _ in $(seq 1 40); do
 		kill -0 "$pid" 2>/dev/null || break
 		sleep 0.5
 	done
@@ -241,7 +241,7 @@ cmd_reset() {
 	running && die "сначала down"
 	echo "== очистка схемы $(db_name "$LOAD_DSN")"
 	psql "$LOAD_DSN" -v ON_ERROR_STOP=1 -q -c 'SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
-	rm -rf "$LOAD_DIR/media" var/loadtest/tokens.json
+	rm -rf "${LOAD_DIR:?}/media" var/loadtest/tokens.json
 	echo "load-stand: база и медиа очищены (миграции - при следующем up)"
 }
 

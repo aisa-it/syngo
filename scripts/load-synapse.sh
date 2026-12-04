@@ -139,8 +139,7 @@ EOF
 cmd_up() {
 	render
 	compose up -d
-	local i
-	for i in $(seq 1 90); do
+	for _ in $(seq 1 90); do
 		if curl -fsS http://127.0.0.1:38018/health >/dev/null 2>&1; then
 			local pid
 			pid=$(docker inspect -f '{{.State.Pid}}' syngo-load-synapse)

@@ -54,7 +54,7 @@ echo "=== SYNGO stand smoke: $ROOM_ID"
 # 1. bob ещё не в комнате: join через федерацию (приглашение лежит в комнате на A).
 log "bob join через федерацию (a.test ← b.test)"
 JOIN=$(api POST "$B_URL/_matrix/client/v3/rooms/$ROOM_ID/join" "$BOB_TOKEN" '{}')
-printf '%s' "$JOIN" | grep -q '"room_id"' || fail "join не выполнен: $JOIN"
+grep -q '"room_id"' <<<"$JOIN" || fail "join не выполнен: $JOIN"
 
 # 2. Пять сообщений от alice.
 log "alice отправляет 5 сообщений"

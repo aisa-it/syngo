@@ -31,4 +31,4 @@ for name in a.test b.test synapse.test; do
 	chmod 600 "certs/$name.key"
 done
 
-echo "сертификаты готовы: $(ls certs/*.crt | tr '\n' ' ')"
+echo "сертификаты готовы: $(printf '%s ' certs/*.crt)"

@@ -163,12 +163,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      # Скрипты эксплуатации: бэкап, восстановление, smoke, приемка миграции.
+      # Все скрипты репозитория (эксплуатация, стенды, нагрузка, миграция):
+      # явный список пропускал новые и вложенные (deploy/stand).
       - name: shellcheck
-        run: >-
-          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x
-          deploy/*.sh deploy/prod/*.sh
-          tools/migration-acceptance/run.sh tools/migration-rehearsal/rehearse.sh
+        run: |
+          mapfile -t scripts < <(git ls-files '*.sh')
+          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x "${scripts[@]}"
 
   vuln:
     name: vuln

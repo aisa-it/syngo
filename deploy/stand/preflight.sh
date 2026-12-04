@@ -14,7 +14,7 @@
 #   5. /_matrix/federation/v1/version у Synapse (management-порт 8008 без TLS).
 set -uo pipefail
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 SYNAPSE_CONTAINER=${SYNAPSE_CONTAINER:-syngo-stand-synapse-1}
 A_CONTAINER=${A_CONTAINER:-syngo-stand-syngod-a-1}
@@ -40,7 +40,7 @@ done
 
 # 2. Synapse со стороны хоста
 step "Synapse с хоста"
-if curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://synapse.test:8448/_matrix/federation/v1/version | grep -q 200; then
+if [ "$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://synapse.test:8448/_matrix/federation/v1/version)" = 200 ]; then
     ok "https://synapse.test:8448/_matrix/federation/v1/version"
 else
     bad "Synapse не отвечает на https://synapse.test:8448 (TLS-листенер федерации)"
@@ -48,7 +48,7 @@ fi
 
 # 3. Наш A со стороны хоста по имени a.test
 step "a.test с хоста"
-if curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://a.test:8448/health | grep -q 200; then
+if [ "$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://a.test:8448/health)" = 200 ]; then
     ok "https://a.test:8448/health"
 else
     bad "a.test:8448 не отвечает с хоста (порт опубликован на 127.0.0.2:8448?)"

@@ -22,12 +22,13 @@ REPORT_MD=../../docs/interop-report.md
 SYNAPSE_URL=${SYNAPSE_URL:-https://127.0.0.1:8448}
 # Адрес Synapse из контейнера сверки (он в docker-сети, Synapse — в host-сети).
 SYNAPSE_INTERNAL_URL=${SYNAPSE_INTERNAL_URL:-https://synapse.test:8448}
-SYNAPSE_SECRET=stand-registration-secret
+# Секрет регистрации - в synapse/homeserver.yaml: register_new_matrix_user читает его оттуда (-c).
 SYNAPSE_ADMIN=interop-admin
 SYNAPSE_ADMIN_PASSWORD=interop-admin-password
 # Пароль тестового пользователя Synapse (bob@synapse.test); нужен для /login после регистрации.
 BOB_PASSWORD=${BOB_PASSWORD:-interop-bob-password}
-A_CONTAINER=syngo-stand-syngod-a-1
+# Имя контейнера нашего A для preflight.sh (он читает A_CONTAINER из окружения).
+export A_CONTAINER=syngo-stand-syngod-a-1
 
 compose() { docker compose -f docker-compose.yml -f docker-compose.synapse.yml "$@"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
@@ -153,6 +154,8 @@ A_URL=https://127.0.0.1:18008
 # Стенд поднят — проверяем хопы федерации до сценариев.
 run_preflight
 
+# Файл состояния пишет сам стенд при запуске.
+# shellcheck source=/dev/null
 source "$STATE_FILE"
 
 # STATE_FILE пишет bootstrap и хранит http-адреса: в interop-режиме a.test слушает TLS,
@@ -195,13 +198,13 @@ register_a() { # register_a <username> <password>
 	local body session
 	body=$(curl -sSk --max-time 15 -X POST "$A_URL/_matrix/client/v3/register" \
 		-H 'Content-Type: application/json' -d "{\"username\":\"$1\",\"password\":\"$2\"}")
-	if printf '%s' "$body" | grep -q '"session"'; then
+	if grep -q '"session"' <<<"$body"; then
 		session=$(printf '%s' "$body" | json_field session)
 		body=$(curl -sSk --max-time 15 -X POST "$A_URL/_matrix/client/v3/register" \
 			-H 'Content-Type: application/json' \
 			-d "{\"username\":\"$1\",\"password\":\"$2\",\"auth\":{\"type\":\"m.login.dummy\",\"session\":\"$session\"}}")
 	fi
-	if printf '%s' "$body" | grep -q '"access_token"'; then
+	if grep -q '"access_token"' <<<"$body"; then
 		printf '%s' "$body" | json_field access_token
 		return 0
 	fi
@@ -329,7 +332,7 @@ scenario_invite_join() {
 	local join
 	join=$(curl -sSk --max-time 30 -X POST "$SYNAPSE_URL/_matrix/client/v3/rooms/$room/join" \
 		-H "Authorization: Bearer $SYN_BOB_TOKEN" -H 'Content-Type: application/json' -d '{}')
-	printf '%s' "$join" | grep -q '"room_id"' || { echo "join: $join" >&2; return 1; }
+	grep -q '"room_id"' <<<"$join" || { echo "join: $join" >&2; return 1; }
 	compare "$room" "после invite/join a→synapse"
 }
 
@@ -345,7 +348,7 @@ scenario_reverse_join() {
 
 	join=$(curl -sSk --max-time 60 -X POST "$A_URL/_matrix/client/v3/rooms/$room/join" \
 		-H "Authorization: Bearer $ALICE_TOKEN" -H 'Content-Type: application/json' -d '{}')
-	printf '%s' "$join" | grep -q '"room_id"' || { echo "исходящий join: $join" >&2; return 1; }
+	grep -q '"room_id"' <<<"$join" || { echo "исходящий join: $join" >&2; return 1; }
 	compare "$room" "после invite/join synapse→a"
 }
 
@@ -468,7 +471,9 @@ run_scenario "backfill после простоя" scenario_backfill
 VERDICT="расхождения есть"
 [[ $RESULT -eq 0 ]] && VERDICT="состояния совпадают 1:1"
 
-SYNAPSE_VERSION=$(curl -sS --max-time 5 "$SYNAPSE_URL/_matrix/federation/v1/version" | json_field server_version || true)
+# Самоподписанный сертификат стенда (-k); ответ по спецификации: {"server":{"name","version"}}.
+SYNAPSE_VERSION=$(curl -sSk --max-time 5 "$SYNAPSE_URL/_matrix/federation/v1/version" |
+	python3 -c 'import json,sys; print(json.load(sys.stdin).get("server",{}).get("version",""))' 2>/dev/null || true)
 
 {
 	echo "# Интероп-прогон с живым Synapse"

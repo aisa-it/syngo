@@ -27,8 +27,8 @@ compose() { docker compose -f docker-compose.yml "$@"; }
 json_field() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
 
 wait_health() {
-	local url=$1 name=$2 i
-	for i in $(seq 1 60); do
+	local url=$1 name=$2
+	for _ in $(seq 1 60); do
 		if curl -fsS --max-time 2 "$url/health" >/dev/null 2>&1; then
 			return 0
 		fi
@@ -46,7 +46,7 @@ register_user() {
 
 	# Регистрация всегда отвечает 401 с UIA-флоу (m.login.dummy): проходим шаг
 	# с полученным session и повторяем запрос.
-	if printf '%s' "$body" | grep -q '"session"'; then
+	if grep -q '"session"' <<<"$body"; then
 		local session
 		session=$(printf '%s' "$body" | json_field session)
 		body=$(curl -sS --max-time 10 -X POST "$url/_matrix/client/v3/register" \
@@ -54,7 +54,7 @@ register_user() {
 			-d "{\"username\":\"$user\",\"password\":\"$pass\",\"device_id\":\"STAND\",\"auth\":{\"type\":\"m.login.dummy\",\"session\":\"$session\"}}")
 	fi
 
-	if printf '%s' "$body" | grep -q '"access_token"'; then
+	if grep -q '"access_token"' <<<"$body"; then
 		printf '%s' "$body" | json_field access_token
 		return 0
 	fi
@@ -121,7 +121,7 @@ done
 # 3. PostgreSQL и миграции обеих БД.
 log "поднимаю postgres"
 compose up -d postgres
-for i in $(seq 1 60); do
+for _ in $(seq 1 60); do
 	if compose exec -T postgres pg_isready -U syngo -d postgres >/dev/null 2>&1; then break; fi
 	sleep 1
 done
