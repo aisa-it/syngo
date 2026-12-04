@@ -83,7 +83,8 @@ echo "== прогон Complement (пакеты: $PACKAGES), лог: $RESULTS_LOG
 # Быстрая проверка компиляции тестов: ошибки сборки видны до запуска (и без OOM на линковке).
 if [ "${COMPLEMENT_PREBUILD:-0}" = "1" ]; then
     echo "== go vet тестовых пакетов (проверка сборки)"
-    if ! ( cd "$WORKDIR" && GOFLAGS="$GOFLAGS_PARALLEL" go vet $PACKAGES ) ; then
+    read -r -a vet_packages <<< "$PACKAGES"
+    if ! ( cd "$WORKDIR" && GOFLAGS="$GOFLAGS_PARALLEL" go vet "${vet_packages[@]}" ) ; then
         echo "!! тестовые пакеты Complement не собираются — см. вывод go vet выше" >&2
 
         exit 1

@@ -72,7 +72,7 @@ func TestSynapseState(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/_matrix/federation/v1/version", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"server_version": "1.165.0"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"server": map[string]any{"name": "Synapse", "version": "1.165.0"}})
 	})
 
 	srv := httptest.NewServer(mux)
