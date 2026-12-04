@@ -728,6 +728,14 @@ func (s *Session) flushBatch(ctx context.Context) error {
 		return nil
 	}
 
+	// Группы состояния - до событий на любом пути записи (пачка заполнилась,
+	// началось kind=state, Flush): связь события с группой пишется, только если
+	// группа уже есть. Иначе последняя неполная пачка групп ложилась после
+	// событий, и самые свежие события оставались без групп.
+	if err := s.flushStateGroups(ctx); err != nil {
+		return err
+	}
+
 	events := make([]Event, len(s.batch))
 	for i := range s.batch {
 		events[i] = s.batch[i].event
