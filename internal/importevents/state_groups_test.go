@@ -193,3 +193,69 @@ func TestImportStateGroupsResume(t *testing.T) {
 		t.Fatalf("группы после продолжения: %v, %s", writer.groups, report.Text())
 	}
 }
+
+// orderedGroupWriter - groupWriter, который проверяет порядок записи: событие
+// с группой пишется только после самой группы (как требует связь
+// event_state_groups в StoreWriter).
+type orderedGroupWriter struct {
+	*groupWriter
+
+	orphans []string
+}
+
+func (w *orderedGroupWriter) InsertEvents(ctx context.Context, events []importevents.Event) (int64, error) {
+	for i := range events {
+		ev := &events[i]
+		if ev.StateGroup == 0 {
+			continue
+		}
+
+		if _, ok := w.groups[ev.StateGroup]; !ok {
+			w.orphans = append(w.orphans, fmt.Sprintf("%s->%d", ev.EventID, ev.StateGroup))
+		}
+	}
+
+	return w.fakeWriter.InsertEvents(ctx, events)
+}
+
+func (w *orderedGroupWriter) ReplaceRoomState(_ context.Context, _ string, _ []importevents.StateRow) ([]importevents.StateRow, error) {
+	return nil, nil
+}
+
+// TestImportStateGroupsBeforeEvents — неполная пачка групп пишется раньше
+// событий и тогда, когда события сбрасывает начало kind=state (строки
+// current_state_events идут в дампе после событий). В v1.165.6 этот путь писал
+// события раньше последней пачки групп, и у самых свежих событий не было связи с
+// группой.
+func TestImportStateGroupsBeforeEvents(t *testing.T) {
+	t.Parallel()
+
+	const room = "!r:test.local"
+
+	writer := &orderedGroupWriter{groupWriter: newGroupWriter(room)}
+
+	withGroup := func(id string, depth int64, group int) string {
+		return strings.Replace(record(t, "event", room, id, "m.room.message", depth),
+			`"kind":"event"`, fmt.Sprintf(`"kind":"event","state_group":%d`, group), 1)
+	}
+
+	dump := strings.Join([]string{
+		groupLine(room, 10, 0, "a"),
+		groupLine(room, 11, 10, "b"),
+		withGroup("$e1", 1, 10),
+		withGroup("$e2", 2, 11),
+		withGroup("$e3", 3, 11),
+		`{"kind":"state","room_id":"` + room + `","type":"m.room.message","state_key":"","event_id":"$e1"}`,
+		`{"kind":"manifest","events":3,"state_rows":1,"state_groups":2}`,
+	}, "\n")
+
+	report, err := importevents.New(writer, importevents.Options{BatchSize: 100, ProgressEvery: -1}).
+		Import(context.Background(), strings.NewReader(dump))
+	if err != nil {
+		t.Fatalf("импорт: %v\n%s", err, report.Text())
+	}
+
+	if len(writer.orphans) != 0 || len(writer.events) != 3 {
+		t.Fatalf("события записаны раньше своих групп: %v (событий %d)", writer.orphans, len(writer.events))
+	}
+}

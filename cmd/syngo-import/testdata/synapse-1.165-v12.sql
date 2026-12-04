@@ -6,8 +6,8 @@ CREATE SCHEMA IF NOT EXISTS synapse;
 --
 
 
--- Dumped from database version 16.15
--- Dumped by pg_dump version 16.15
+-- Dumped from database version 16.16
+-- Dumped by pg_dump version 16.16
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -206,6 +206,16 @@ CREATE TABLE synapse.event_json (
 
 
 --
+-- Name: event_to_state_groups; Type: TABLE; Schema: synapse; Owner: -
+--
+
+CREATE TABLE synapse.event_to_state_groups (
+    event_id text NOT NULL,
+    state_group bigint NOT NULL
+);
+
+
+--
 -- Name: events; Type: TABLE; Schema: synapse; Owner: -
 --
 
@@ -317,6 +327,23 @@ CREATE TABLE synapse.pushers (
 
 
 --
+-- Name: receipts_linearized; Type: TABLE; Schema: synapse; Owner: -
+--
+
+CREATE TABLE synapse.receipts_linearized (
+    stream_id bigint NOT NULL,
+    room_id text NOT NULL,
+    receipt_type text NOT NULL,
+    user_id text NOT NULL,
+    event_id text NOT NULL,
+    data text NOT NULL,
+    instance_name text,
+    event_stream_ordering bigint,
+    thread_id text
+);
+
+
+--
 -- Name: redactions; Type: TABLE; Schema: synapse; Owner: -
 --
 
@@ -424,6 +451,41 @@ CREATE TABLE synapse.rooms (
 
 
 --
+-- Name: state_group_edges; Type: TABLE; Schema: synapse; Owner: -
+--
+
+CREATE TABLE synapse.state_group_edges (
+    state_group bigint NOT NULL,
+    prev_state_group bigint NOT NULL
+);
+
+
+--
+-- Name: state_groups; Type: TABLE; Schema: synapse; Owner: -
+--
+
+CREATE TABLE synapse.state_groups (
+    id bigint NOT NULL,
+    room_id text NOT NULL,
+    event_id text NOT NULL
+);
+
+
+--
+-- Name: state_groups_state; Type: TABLE; Schema: synapse; Owner: -
+--
+
+CREATE TABLE synapse.state_groups_state (
+    state_group bigint NOT NULL,
+    room_id text NOT NULL,
+    type text NOT NULL,
+    state_key text NOT NULL,
+    event_id text NOT NULL
+);
+ALTER TABLE ONLY synapse.state_groups_state ALTER COLUMN state_group SET (n_distinct=-0.02);
+
+
+--
 -- Name: user_filters; Type: TABLE; Schema: synapse; Owner: -
 --
 
@@ -464,14 +526,14 @@ CREATE TABLE synapse.users (
 --
 
 COPY synapse.access_tokens (id, user_id, device_id, token, valid_until_ms, puppets_user_id, last_validated, refresh_token_id, used) FROM stdin;
-2	@alice:fixture.local	WOWPJLSBKX	syt_YWxpY2U_oPQViFTjCeROdtCxFCUU_0YaQKo	\N	\N	1795207459445	\N	f
-3	@bob:fixture.local	CULTEZMBKW	syt_Ym9i_riHHMBMQkLksvVBcXaNB_37V6oi	\N	\N	1795207460175	\N	f
-4	@carol:fixture.local	MDKROGNYHR	syt_Y2Fyb2w_jvmgdyljSUVagsqomXSg_1nTGmj	\N	\N	1795207460878	\N	f
-5	@dave:fixture.local	CWXHEIDRFU	syt_ZGF2ZQ_ngvlHAhkVSsbkCjaHEsj_1mN9QE	\N	\N	1795207461687	\N	f
-9	@dave:fixture.local	DAVEDEV	syt_ZGF2ZQ_XeyHPkiEDHluEkNwbsKA_0mRx3c	\N	\N	1795207464785	\N	f
-6	@alice:fixture.local	ALICEDEV	syt_YWxpY2U_zQpeiXXZbMEFaQEKSxiQ_1akazL	\N	\N	1795207462481	\N	t
-7	@bob:fixture.local	BOBDEV	syt_Ym9i_YMtWGDmDLKpTprgcYUlw_4e1HI6	\N	\N	1795207463110	\N	t
-8	@carol:fixture.local	CAROLDEV	syt_Y2Fyb2w_XuCKSSxzVJlgubjuIZuL_244Ni9	\N	\N	1795207463711	\N	t
+2	@alice:fixture.local	AYJHOWMYLY	syt_YWxpY2U_bQRXtZclFaqswVrtzAHX_2UUu03	\N	\N	1796402979122	\N	f
+3	@bob:fixture.local	DRXSVMFRSJ	syt_Ym9i_abCkBIpOBsibjjMfcKLs_1BkUT1	\N	\N	1796402979754	\N	f
+4	@carol:fixture.local	BFLOYKTYTN	syt_Y2Fyb2w_RHDalJXhHBvaSUQDJMcA_1e4ouL	\N	\N	1796402980423	\N	f
+5	@dave:fixture.local	YKXHDLZKPT	syt_ZGF2ZQ_FJJJXbZLoTztJmYSGINC_49r5ZC	\N	\N	1796402981048	\N	f
+9	@dave:fixture.local	DAVEDEV	syt_ZGF2ZQ_LbBMVTFHbwhJHyfylpdR_1gVCj1	\N	\N	1796402983613	\N	f
+6	@alice:fixture.local	ALICEDEV	syt_YWxpY2U_eWODaONcrIzSYJntkPok_4B0DGt	\N	\N	1796402981737	\N	t
+7	@bob:fixture.local	BOBDEV	syt_Ym9i_chpbyVgdjOTqPOeblGpM_2z7H1w	\N	\N	1796402982320	\N	t
+8	@carol:fixture.local	CAROLDEV	syt_Y2Fyb2w_pancibfNTWWdVKrYrowL_2wKGyX	\N	\N	1796402983001	\N	t
 \.
 
 
@@ -488,34 +550,34 @@ COPY synapse.account_data (user_id, account_data_type, stream_id, content, insta
 --
 
 COPY synapse.current_state_events (event_id, room_id, type, state_key, membership, event_stream_ordering) FROM stdin;
-$k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.create		\N	2
-$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.member	@alice:fixture.local	join	3
-$-gch8UEWgJJBGUBv9oQh7oGzzwjIAEX2gQmS221AYrM	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.guest_access		\N	7
-$F1y8uIj5FgVBf3PjTbk3HE6a6HWIbgcphEyODucCuCY	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.history_visibility		\N	6
-$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.join_rules		\N	5
-$NM4fHJAwtOtVzoRQjpWUB22LqWnLsPXJ0iU5CB3eRr8	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.name		\N	8
-$J0UgdHGCGiPbDAZ6KfYDw1w-SoGA4YD9__GsPgiE1wc	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.member	@bob:fixture.local	join	12
-$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.member	@carol:fixture.local	join	13
-$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.power_levels		\N	16
-$8733C3VE4Yuihm9GWz7HX2r4HnxpJTlY58UQ-r_9P98	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.topic		\N	17
-$v0ISLQuPaNYS4pxp2Cr_FmFHwRUpKWXq42cbH6KOs5A	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.member	@dave:fixture.local	invite	21
-$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.create		\N	22
-$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.member	@alice:fixture.local	join	23
-$hGc-bVHtxOWQq2kyjkHViwVwaeomeXD6gNY1YG7Ru94	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.guest_access		\N	27
-$qdaSMhHXnY8_oHfU5nup32bJkeXRRKOAtJ7fOtFkuf4	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.history_visibility		\N	26
-$CGNKGFd1iMJ4VauzYuIRlzMUGhURTmoZR2RB_gVc9XM	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.join_rules		\N	25
-$TdvUnpfyIvJd25aJQuZ_9dxFEM3OuRnyQaPzkpR-0U4	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.name		\N	28
-$DeHs04kBmQ6v5qqrgG6-PZYCsEJGcTwh0GkZ6t6UlNg	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.member	@bob:fixture.local	join	30
-$gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.create		\N	32
-$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.member	@alice:fixture.local	join	33
-$V3SIVCFsx3-yRQYj9e8bhwP1krSKy3WO-SyoMnLaFi4	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.guest_access		\N	35
-$Baj13SXAdqwSBrUIs4mo97J9Pq-zXZeNUxA8lmVYT5I	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.history_visibility		\N	36
-$vbDODGwq68Xy2w9HU8So___6bl8w_5a01-tlRD01H_I	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.join_rules		\N	37
-$EKwILfSMo2TKPtnbO7darzKPbf16GbPgfWrmLoKkHg8	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.name		\N	38
-$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.power_levels		\N	34
-$xiDfJR_-0rsK7Mz3X3nRcEQNZryjLFcyLZDG0HBByaQ	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.tombstone		\N	39
-$XrnebK1kmZiWWQUdsjTqCXXWpNpF6qT71nt0PKp1ZXM	!TmPykHDOnIszcdrgRJ:fixture.local	m.room.power_levels		\N	40
-$0JDGzKz56OF2IC1TUd4QCzHYMMXQnpw5Hb1PjnG-EJE	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.member	@bob:fixture.local	join	42
+$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.create		\N	2
+$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@alice:fixture.local	join	3
+$eM1qCxQ1QNpw0V2CjkahPieJKRQpUnXPAFoRURO5QpE	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.guest_access		\N	7
+$zj2MJpUOKe91OHgoVHI0iTt3XFX5J-YN5OAhDtg8gH0	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.history_visibility		\N	6
+$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.join_rules		\N	5
+$7G9krOpnwJ2uzMlxnOcu9sofcxYGnojbUz-4G4j88bc	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.name		\N	8
+$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@bob:fixture.local	join	12
+$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@carol:fixture.local	join	13
+$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.power_levels		\N	16
+$TFuoe7pSUuj0IksrZ2OoUagOj89vGR5s-FnKk-sMyrw	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.topic		\N	17
+$23k_uNNlE6qgiwKigBJ934pamlJEZDWfc0dBANm8Z_o	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@dave:fixture.local	invite	21
+$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg	!oCjqEhptFJrXucktAZ:fixture.local	m.room.create		\N	22
+$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M	!oCjqEhptFJrXucktAZ:fixture.local	m.room.member	@alice:fixture.local	join	23
+$mJDq6hzhdBkQre25kJgHNh8iUpDK4JuQNizrP20r2wI	!oCjqEhptFJrXucktAZ:fixture.local	m.room.guest_access		\N	27
+$BMZKBFtuRpqtsbCNg8Cc_GO2z78g1kBfUl7OjGU8xUc	!oCjqEhptFJrXucktAZ:fixture.local	m.room.history_visibility		\N	26
+$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ	!oCjqEhptFJrXucktAZ:fixture.local	m.room.join_rules		\N	25
+$AxxkSTBW7pO2qTUiE-DZgPn2kQktC94Hr08VorFW_H4	!oCjqEhptFJrXucktAZ:fixture.local	m.room.name		\N	28
+$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w	!oCjqEhptFJrXucktAZ:fixture.local	m.room.member	@bob:fixture.local	join	30
+$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.create		\N	32
+$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.member	@alice:fixture.local	join	33
+$zXzQ0NWCM925-Q2Db44QDKPnu9MB5_d41Kt80BvX5lE	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.guest_access		\N	35
+$hWCh5uxEgcPux0A_o7jrrCqnRIFougJV7PLL9_QFrBw	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.history_visibility		\N	36
+$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.join_rules		\N	37
+$eodcHHrqy-6db0o4h_jeEbSaozOfV9xLJtIkj0hViHs	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.name		\N	38
+$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.power_levels		\N	34
+$KO4cqqTAA98EuKk8ubAHlcOKGrM0hg27oRKRGZbxS_w	!oCjqEhptFJrXucktAZ:fixture.local	m.room.tombstone		\N	39
+$d72H9G2m7DXJMz2jAcOUG1Pdcw5qG45b3o5EY4WKdXY	!oCjqEhptFJrXucktAZ:fixture.local	m.room.power_levels		\N	40
+$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.member	@bob:fixture.local	join	42
 \.
 
 
@@ -532,14 +594,14 @@ COPY synapse.device_inbox (user_id, device_id, stream_id, message_json, instance
 --
 
 COPY synapse.devices (user_id, device_id, display_name, last_seen, ip, user_agent, hidden) FROM stdin;
-@alice:fixture.local	WOWPJLSBKX	\N	\N	\N	\N	f
-@bob:fixture.local	CULTEZMBKW	\N	\N	\N	\N	f
-@carol:fixture.local	MDKROGNYHR	\N	\N	\N	\N	f
-@dave:fixture.local	CWXHEIDRFU	\N	\N	\N	\N	f
+@alice:fixture.local	AYJHOWMYLY	\N	\N	\N	\N	f
+@bob:fixture.local	DRXSVMFRSJ	\N	\N	\N	\N	f
+@carol:fixture.local	BFLOYKTYTN	\N	\N	\N	\N	f
+@dave:fixture.local	YKXHDLZKPT	\N	\N	\N	\N	f
 @dave:fixture.local	DAVEDEV	Dave desktop	\N	\N	\N	f
-@alice:fixture.local	ALICEDEV	Alice desktop	1795207465030	127.0.0.1	Python-urllib/3.13	f
-@bob:fixture.local	BOBDEV	Bob desktop	1795207467346	127.0.0.1	Python-urllib/3.13	f
-@carol:fixture.local	CAROLDEV	Carol desktop	1795207467780	127.0.0.1	Python-urllib/3.13	f
+@alice:fixture.local	ALICEDEV	Alice desktop	1796402983627	127.0.0.1	Python-urllib/3.13	f
+@bob:fixture.local	BOBDEV	Bob desktop	1796402984097	127.0.0.1	Python-urllib/3.13	f
+@carol:fixture.local	CAROLDEV	Carol desktop	1796402984173	127.0.0.1	Python-urllib/3.13	f
 \.
 
 
@@ -604,48 +666,98 @@ COPY synapse.e2e_room_keys_versions (user_id, version, algorithm, auth_data, del
 --
 
 COPY synapse.event_json (event_id, room_id, internal_metadata, json, format_version) FROM stdin;
-$k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"fAv1y29/5Ev1SWrW9+damQAkBVPYUnlE2NZVQaS1MkcWtl2MU5PsUhmX186VmMQe9ujbp1HJlXGCPEsiWlsYBA"}},"unsigned":{"age_ts":1795207465042},"auth_events":[],"prev_events":[],"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"depth":1,"hashes":{"sha256":"HQjJHCMunEg5NxboBE+uo9xteW+nUG9qsz/vlG5xyVA"},"origin_server_ts":1795207465042,"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"}	4
-$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"mCv9Z7DYQhbiEOB3JYj7TLJXi7vbVuqFTAYKbk0bjc7pl8IpFcRwscDgWzvVZer0u2uhYSZRMGy5+lPAsvTrBQ"}},"unsigned":{"age_ts":1795207465678},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":[],"prev_events":["$k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8"],"content":{"displayname":"alice","membership":"join"},"depth":2,"hashes":{"sha256":"cRxFsW+zL9qLATFat2WkiWxmePW2X2I4miaxhpVTJYE"},"origin_server_ts":1795207465678,"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}	4
-$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"RAYrZxzGduqclj08R17C3b1DUgKu1+oh6PZAWflaJqxKfmp4aY/QkX2IR533NPSgWpGB7CGGOwI1pyuVxHl2DA"}},"unsigned":{"age_ts":1795207465971},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":150},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{},"users_default":0},"depth":3,"hashes":{"sha256":"jmRBuUswwmt5QTId+yLgpOH+kC/nT7Uw0k3oGWBPptc"},"origin_server_ts":1795207465971,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	4
-$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"s4vNlESA8lIAe7eABNO/ItOmcfrfOQ/P3zqlSO9fNMgTPTZfDsrnMcNsBLjPLIcYBVBIdPOSsjhVdbvJCJB6AQ"}},"unsigned":{"age_ts":1795207466008},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc"],"content":{"join_rule":"invite"},"depth":4,"hashes":{"sha256":"RfS5w2kMrhsGYgEUPoDsXm39I3sTFzcLTn6GSYLmUus"},"origin_server_ts":1795207466008,"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"}	4
-$F1y8uIj5FgVBf3PjTbk3HE6a6HWIbgcphEyODucCuCY	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"GFxQUL+xfVRM/+nGBhkn3SMYPjzDvsz77oN63jcHZXZuZECaHTbjsNeMa2yF1w1UJJt+mRdsTfa+pwgdee2nBg"}},"unsigned":{"age_ts":1795207466010},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M"],"content":{"history_visibility":"shared"},"depth":5,"hashes":{"sha256":"jeIkRWy8a2Kqfk3M9Q+1TFi45h+eHsrpIFuqZK4MIg4"},"origin_server_ts":1795207466010,"sender":"@alice:fixture.local","state_key":"","type":"m.room.history_visibility"}	4
-$-gch8UEWgJJBGUBv9oQh7oGzzwjIAEX2gQmS221AYrM	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"6UJVz9KfnfqHxV6Xh/XHkU85lvuGsNTUZ6FBalINKd3EvyaorjKYsGc9bpdYNqzCTakUrJ2Q5SFb56Q/LUt1AA"}},"unsigned":{"age_ts":1795207466012},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$F1y8uIj5FgVBf3PjTbk3HE6a6HWIbgcphEyODucCuCY"],"content":{"guest_access":"can_join"},"depth":6,"hashes":{"sha256":"fAFD7GCAbCa036AOVXWnynWzMU+MJ6IfgEAfbcRGbHI"},"origin_server_ts":1795207466012,"sender":"@alice:fixture.local","state_key":"","type":"m.room.guest_access"}	4
-$NM4fHJAwtOtVzoRQjpWUB22LqWnLsPXJ0iU5CB3eRr8	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"TAqzag8dEtWmZzpLMGK7G8uSHPaFkEBS8oB2r1tD9MYzGLRwLJKFCx6Cx3qNg/f7zZWhgZoThC3RoVnFHcm/Dw"}},"unsigned":{"age_ts":1795207466013},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$-gch8UEWgJJBGUBv9oQh7oGzzwjIAEX2gQmS221AYrM"],"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"depth":7,"hashes":{"sha256":"33rkr7YyW6mXgiGvb8fAbPoHblt/InPLkGz81HwWdVo"},"origin_server_ts":1795207466013,"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"}	4
-$F7BYkKJ01hXYFsnIQPLDQqISu1FCLLUVbeTssIwZbfs	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"8ixgclkM/NONDHwrl4CSi6Q9kfv9lzzOQCHMUfAV46ubgAR8myqsGrTyOJG+ieSfI1TEq3V6k4XroLHgch7PDw"}},"unsigned":{"age_ts":1795207466015},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$NM4fHJAwtOtVzoRQjpWUB22LqWnLsPXJ0iU5CB3eRr8"],"content":{"m.topic":{"m.text":[{"body":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"}]},"topic":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"},"depth":8,"hashes":{"sha256":"GhHZBBtc9n12CPvYqfejNTxxbb+VBn7pDHQSoZSsrIE"},"origin_server_ts":1795207466015,"sender":"@alice:fixture.local","state_key":"","type":"m.room.topic"}	4
-$hFZ1HQrK_L3kozXkhZXa4QT3ZYre1M76ihDOKYuZxOk	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"vxLXCDONDuch9wkVFBr0wkF9R0peG7XazH3vCd/Zm+9V+L7zTGif/n0cxbCPny67Sedfh9uquMeb3bPmYWUVBA"}},"unsigned":{"age_ts":1795207466340,"invite_room_state":[{"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"m.topic":{"m.text":[{"body":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"}]},"topic":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.topic"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY","$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M"],"prev_events":["$F7BYkKJ01hXYFsnIQPLDQqISu1FCLLUVbeTssIwZbfs"],"content":{"displayname":"bob","membership":"invite"},"depth":9,"hashes":{"sha256":"9RuUskMuqepIJ41QtTiCkjRTcjbArzQGexpV2Hg+UJI"},"origin_server_ts":1795207466340,"sender":"@alice:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
-$yavng1ULZJoa2puyE_q89QoPBbnrIlUPAApo8aJhk7c	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"8LOfJjcXXrBPa+xI77fQufpkan9AUfqBPv+NpYq66bjChg7uqBwoxqlPNTRfn5Mw+6ZgAxjCpOO/7K5GnJ/CCQ"}},"unsigned":{"age_ts":1795207466879,"invite_room_state":[{"content":{"m.topic":{"m.text":[{"body":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"}]},"topic":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.topic"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"},{"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"}]},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY","$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M"],"prev_events":["$hFZ1HQrK_L3kozXkhZXa4QT3ZYre1M76ihDOKYuZxOk"],"content":{"displayname":"carol","membership":"invite"},"depth":10,"hashes":{"sha256":"tUnxgQnq+/Iwe0ZBVkCHCRKvNNShj+fDLUHlJgD0vcU"},"origin_server_ts":1795207466879,"sender":"@alice:fixture.local","state_key":"@carol:fixture.local","type":"m.room.member"}	4
-$mNxnb85BU-7gj_Yj5-ZFwKCENrR8fwPvTmb67Y4jQVE	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV","txn_id":"a1"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"+v8fYmMzbQ3HIn6nrbT+rG7RG/NPswcFkI8zsIe0OfLHxvlRY1AOvQJsUslY9Ow4e6boinZaNOKWXoBCxhhzDw"}},"unsigned":{"age_ts":1795207468430},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo"],"content":{"body":"\\u043f\\u0440\\u0438\\u0432\\u0435\\u0442 \\u0438\\u0437 v12","msgtype":"m.text"},"depth":13,"hashes":{"sha256":"r31fUADKy30+Q6E0IcK8iarfjhPzosy2v0uDfcb9B8Q"},"origin_server_ts":1795207468430,"sender":"@alice:fixture.local","type":"m.room.message"}	4
-$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"D0MY1iinWkUs0BFQUeplSO68lvl/In0RHLKSgwOwUvtF/Z1xO8NxIi3mOQqQB39t8nAFHWO5fdXX5Qo2dTtbDw"}},"unsigned":{"age_ts":1795207468913,"replaces_state":"$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc"},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY"],"prev_events":["$r1YKR60rTXUkMJNmK7YEsGI9DZCpZ-KxEJhSHXtl5dA"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":150},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{"@carol:fixture.local":50},"users_default":0},"depth":15,"hashes":{"sha256":"UciIfR57X7OOWwtCGl7Lx+Y4KDzli96MMdY5baayS8Q"},"origin_server_ts":1795207468913,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	4
-$IB6Y_MqFHnUInKr7a6MPYGsNVclxmbyb2IQOaJ9zE8o	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"BOBDEV","txn_id":"r1"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"zsufXJ4FBC9H5rwAz3FRne4dxYQaIk4ycreJnT/7H2ocFDDzSyU1FIztLYykjKPrHG78AobcKx/rG570xEmRDw"}},"unsigned":{"age_ts":1795207469897},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$J0UgdHGCGiPbDAZ6KfYDw1w-SoGA4YD9__GsPgiE1wc","$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g"],"prev_events":["$Wyp2x2yyuwDp96HwopQg6nD0nNRpdKHh-h8tzzYpudI"],"content":{"reason":"\\u043c\\u043e\\u0434\\u0435\\u0440\\u0430\\u0446\\u0438\\u044f","redacts":"$Wyp2x2yyuwDp96HwopQg6nD0nNRpdKHh-h8tzzYpudI"},"depth":18,"hashes":{"sha256":"0dTYOtUrzHOO11G3Q3t2c/VKrSk7Ei+00T/PY0a3GHw"},"origin_server_ts":1795207469897,"sender":"@bob:fixture.local","type":"m.room.redaction"}	4
-$gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"xEjz3AGFOUh5nvEqMRZ+Lpib0m4XQDFVNdnEOvkLJ1x+MJwoIMGZ4a1bLndwSylVy1lsaIH4HjiAhqMacVH+CA"}},"unsigned":{"age_ts":1795207472866},"auth_events":[],"prev_events":[],"content":{"predecessor":{"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local"},"room_version":"12"},"depth":1,"hashes":{"sha256":"yB6L/PsLSAIA2CNcn+v1soNOoh+5uemfwVs+w151UHY"},"origin_server_ts":1795207472866,"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"}	4
-$a4JlVnZHJp6d7lAW2NBQkNU-exv-IAIbIaS7LjDQoZg	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"6UYPxpfxxSPqjsQJhgSaMvR9PhObHFZX4ueNsd8yOjvxuA6+tqzIgO8tU+F4k/VBpoSWPxqpkAj/L8vdoTxJAA"}},"unsigned":{"age_ts":1795207474632,"invite_room_state":[{"content":{"predecessor":{"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local"},"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"Upgraded"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM","$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw","$vbDODGwq68Xy2w9HU8So___6bl8w_5a01-tlRD01H_I"],"prev_events":["$EKwILfSMo2TKPtnbO7darzKPbf16GbPgfWrmLoKkHg8"],"content":{"displayname":"bob","membership":"invite"},"depth":8,"hashes":{"sha256":"5POdURdpG+oYlOD9CD9y+1Zwieivmr1aXPEXjM7TWrI"},"origin_server_ts":1795207474632,"sender":"@alice:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
-$B1jH6c-cRFrOWR0PnkgFCDZK4z7TzA8F_HS7VCEDC4o	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"BOBDEV","txn_id":"u2"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"+9W5wkO8xomgN4xumZBmeWzpIpcpQYx4Arw9zjVfbo3rqa9/cdTQPtUXcWIKQjxPxYUHQbqO8hZzXJDY3pt3CQ"}},"unsigned":{"age_ts":1795207475260},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$0JDGzKz56OF2IC1TUd4QCzHYMMXQnpw5Hb1PjnG-EJE","$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw"],"prev_events":["$0JDGzKz56OF2IC1TUd4QCzHYMMXQnpw5Hb1PjnG-EJE"],"content":{"body":"\\u043f\\u043e\\u0441\\u043b\\u0435 \\u0437\\u0430\\u043c\\u0435\\u043d\\u044b","msgtype":"m.text"},"depth":10,"hashes":{"sha256":"YpwOobZ4yqJjpjKM+AgsoSXgp49OKKb0PcoPZdu4XHc"},"origin_server_ts":1795207475260,"sender":"@bob:fixture.local","type":"m.room.message"}	4
-$J0UgdHGCGiPbDAZ6KfYDw1w-SoGA4YD9__GsPgiE1wc	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"BOBDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"TnIyJNcA/6TQ8E1GK7gHvQkXhIHOVjVI4vjMVKRkKsFhHKlKdAseCmIjz6bUQTd2X4hveWCPJ5GEG2OS2Y1TCA"}},"unsigned":{"age_ts":1795207467395,"replaces_state":"$hFZ1HQrK_L3kozXkhZXa4QT3ZYre1M76ihDOKYuZxOk"},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$hFZ1HQrK_L3kozXkhZXa4QT3ZYre1M76ihDOKYuZxOk","$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M"],"prev_events":["$yavng1ULZJoa2puyE_q89QoPBbnrIlUPAApo8aJhk7c"],"content":{"displayname":"bob","membership":"join"},"depth":11,"hashes":{"sha256":"450Io2TW7Qquf5ePGKZvdnOr4QaL+dkVZic/A9ic9KE"},"origin_server_ts":1795207467395,"sender":"@bob:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
-$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"CAROLDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"YNnrb+/5Gl0zg47ZjOk7NW5zgFMhr5HjXy6H7HXeD8tqWMsENejOc2Age1tQ3/VQqb5yoXbNdnOugJpYNMyEBg"}},"unsigned":{"age_ts":1795207467828,"replaces_state":"$yavng1ULZJoa2puyE_q89QoPBbnrIlUPAApo8aJhk7c"},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc","$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M","$yavng1ULZJoa2puyE_q89QoPBbnrIlUPAApo8aJhk7c"],"prev_events":["$J0UgdHGCGiPbDAZ6KfYDw1w-SoGA4YD9__GsPgiE1wc"],"content":{"displayname":"carol","membership":"join"},"depth":12,"hashes":{"sha256":"TbsJitfs0QEKsPt12pc54Ku/0LMGMD6r0KO2H5FNtSY"},"origin_server_ts":1795207467828,"sender":"@carol:fixture.local","state_key":"@carol:fixture.local","type":"m.room.member"}	4
-$Wyp2x2yyuwDp96HwopQg6nD0nNRpdKHh-h8tzzYpudI	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"CAROLDEV","txn_id":"c1"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"EZX53DymVx2JaPau7alB6ggowdYZFgGpRK+dOZrP8hfWca1BzMrPhu7yOZuj5USOPBmkltK4usYSZE1psRV8AQ"}},"unsigned":{"age_ts":1795207469530},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g","$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo"],"prev_events":["$8733C3VE4Yuihm9GWz7HX2r4HnxpJTlY58UQ-r_9P98"],"content":{"body":"\\u043b\\u0438\\u0448\\u043d\\u0435\\u0435 \\u0441\\u043e\\u043e\\u0431\\u0449\\u0435\\u043d\\u0438\\u0435 carol","msgtype":"m.text"},"depth":17,"hashes":{"sha256":"RA1l13FhTp3zhRXLiHOYNrR+GUEU6Y3W1mnLzdH6vT4"},"origin_server_ts":1795207469530,"sender":"@carol:fixture.local","type":"m.room.message"}	4
-$v0ISLQuPaNYS4pxp2Cr_FmFHwRUpKWXq42cbH6KOs5A	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"DA9Uurq6/uH9GhiLT2IED4+3mBe/KiuirJ08+J5SreHpW2RQEWUjaq34bhukVUtTq3JEs+ksV2zpVZWt5WJrBA"}},"unsigned":{"age_ts":1795207470640,"invite_room_state":[{"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"topic":"\\u0442\\u0435\\u043c\\u0430 \\u043e\\u0442 carol"},"sender":"@carol:fixture.local","state_key":"","type":"m.room.topic"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY","$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g","$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M"],"prev_events":["$T8cveHJE3iiz_9NyHYsLxD6493_xGZo-kNCgO5sPL98"],"content":{"displayname":"dave","membership":"invite"},"depth":20,"hashes":{"sha256":"V8R1BnROJF6x9Ul9W40w90ioPVILcvaxsLmXAUPzSAk"},"origin_server_ts":1795207470640,"sender":"@alice:fixture.local","state_key":"@dave:fixture.local","type":"m.room.member"}	4
-$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"hUOwOSik8EMO4E7Q+8RKEBx/g4qL9Uhw/CfdY/t34TUs+FOYf3vKF87zVYNgx0+yvidbVi60YG6Trr1YwUmjCQ"}},"unsigned":{"age_ts":1795207470947},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":[],"prev_events":[],"content":{"room_version":"11"},"depth":1,"hashes":{"sha256":"P6hSrTEdIWE/+3y7dy80EIefUiIkB6Vxq6jjyhVCVWk"},"origin_server_ts":1795207470947,"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"}	3
-$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"59G+NAhCPNleHlbWOTdzB40/qpbtR9nyfQbfd2gLX+EfirhcWG4xZfBdnFytzBe52pYrZayq9ER+JaY2IdfUCA"}},"unsigned":{"age_ts":1795207471332},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":100},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{"@alice:fixture.local":100},"users_default":0},"depth":3,"hashes":{"sha256":"ubZt4p6OVDbW6VeyGHfYtG8unGZZeGI2W3ftjMJ5CcI"},"origin_server_ts":1795207471332,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	3
-$CGNKGFd1iMJ4VauzYuIRlzMUGhURTmoZR2RB_gVc9XM	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"zFmbwSpFBCo4VeJoiUpnb7lR1EgRp/yZNaAdS4ZROQWxe8XZvzTAMOJdhNs9GWCx/U0HdRfC8/chaY6nIjQhDw"}},"unsigned":{"age_ts":1795207471364},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k"],"content":{"join_rule":"invite"},"depth":4,"hashes":{"sha256":"Ax4RMV/nsEcZAZfB/87KU3xGaqUBDbsRs6FYrOotdu0"},"origin_server_ts":1795207471364,"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"}	3
-$qdaSMhHXnY8_oHfU5nup32bJkeXRRKOAtJ7fOtFkuf4	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"v94uio51GiTwf1FIKpvgLh/hw81QC0pJ6f47EjbIAAhdd9L5hUYJflXU732Hcd0RVTLXSfV8oQo+JnAJh3diBg"}},"unsigned":{"age_ts":1795207471366},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$CGNKGFd1iMJ4VauzYuIRlzMUGhURTmoZR2RB_gVc9XM"],"content":{"history_visibility":"shared"},"depth":5,"hashes":{"sha256":"5ljRfT+Miot1UW1kuWM5i//4Tmyh7ZIMmpnhlRKy51k"},"origin_server_ts":1795207471366,"sender":"@alice:fixture.local","state_key":"","type":"m.room.history_visibility"}	3
-$r1YKR60rTXUkMJNmK7YEsGI9DZCpZ-KxEJhSHXtl5dA	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"BOBDEV","txn_id":"b1"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"WC1Ub1evDG5pIf6YRp1R3veV1EUX0gA0Tu0nMsa64Eix1p+LaMPhvcaxS+UmK57/oPR/Zn6GEDEsD68+/SrWBw"}},"unsigned":{"age_ts":1795207468661},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$J0UgdHGCGiPbDAZ6KfYDw1w-SoGA4YD9__GsPgiE1wc","$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc"],"prev_events":["$mNxnb85BU-7gj_Yj5-ZFwKCENrR8fwPvTmb67Y4jQVE"],"content":{"body":"\\u043e\\u0442\\u0432\\u0435\\u0442 \\u0434\\u043e\\u043f\\u043e\\u043b\\u043d\\u0438\\u0442\\u0435\\u043b\\u044c\\u043d\\u043e\\u0433\\u043e \\u0441\\u043e\\u0437\\u0434\\u0430\\u0442\\u0435\\u043b\\u044f","msgtype":"m.text"},"depth":14,"hashes":{"sha256":"x8U47b62aRIFv1nP6jDZXdNYI+PmnqW6lhIBCthimww"},"origin_server_ts":1795207468661,"sender":"@bob:fixture.local","type":"m.room.message"}	4
-$8733C3VE4Yuihm9GWz7HX2r4HnxpJTlY58UQ-r_9P98	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"CAROLDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"g+u1EkSb7v0bJjW8nGASRurS/JeQlJ8cLwfeZBEHV4dQNfMSgHbZUOVuDHwN/PrjsMsCacCP5z33PaTEMuurBw"}},"unsigned":{"age_ts":1795207469228,"replaces_state":"$F7BYkKJ01hXYFsnIQPLDQqISu1FCLLUVbeTssIwZbfs"},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g","$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo"],"prev_events":["$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g"],"content":{"topic":"\\u0442\\u0435\\u043c\\u0430 \\u043e\\u0442 carol"},"depth":16,"hashes":{"sha256":"GscKBOHlo5d8bdSSK8fGxFqZmiQWgmJb435vrimR01Q"},"origin_server_ts":1795207469228,"sender":"@carol:fixture.local","state_key":"","type":"m.room.topic"}	4
-$BVZ55WKsXsO9Y_5zjc16P94nUc5nSC_It5amjmeNPz0	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"Xc9yelpK4J02m+Qhnyj0gmn8timnwEdJ6EeT2s63o83gYKOqtntQo5BzksbJeLNuSHOTR1ys4/dOQdrx9UoaBA"}},"unsigned":{"age_ts":1795207471769,"invite_room_state":[{"content":{"room_version":"11"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"Upgraded"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$CGNKGFd1iMJ4VauzYuIRlzMUGhURTmoZR2RB_gVc9XM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$TdvUnpfyIvJd25aJQuZ_9dxFEM3OuRnyQaPzkpR-0U4"],"content":{"displayname":"bob","membership":"invite"},"depth":8,"hashes":{"sha256":"W3BhE6mhEOc/FoDHsUdkD2FjSoVffMX6/j/MvWQRDvw"},"origin_server_ts":1795207471769,"sender":"@alice:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	3
-$kfjBp62ZFSZuLyZb-NxtL8enhuG7dNELmHavdFIuDLw	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV","txn_id":"u1"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"psqWog9aX3he8/tq5qlPE0mKzWXUS+lDPG0VWe/3j6q85Upm2LLG9Z+eEtXhJuCCHoAE1YSzueQ5+OZzRTRdAg"}},"unsigned":{"age_ts":1795207472475},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$DeHs04kBmQ6v5qqrgG6-PZYCsEJGcTwh0GkZ6t6UlNg"],"content":{"body":"\\u0434\\u043e \\u0437\\u0430\\u043c\\u0435\\u043d\\u044b","msgtype":"m.text"},"depth":10,"hashes":{"sha256":"tx2nmA4xJ6DW5xvA8jTBUnCyUPpGzckMnd1HZMK91SQ"},"origin_server_ts":1795207472475,"sender":"@alice:fixture.local","type":"m.room.message"}	3
-$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"UJwkIb4MbzKcuuqAnCxocdymfLHmSvXWr5eaXFXWZon3xJg7cpCeNc/aF9yUGC3AN2Mfb71vRVy64KGqjMvsBw"}},"unsigned":{"age_ts":1795207473638},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM"],"prev_events":["$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":100},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{},"users_default":0},"depth":3,"hashes":{"sha256":"sRLsztVmNxRT25OwqYA6QEcF/zwpO5R6AyPWPwfbvyE"},"origin_server_ts":1795207473638,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	4
-$V3SIVCFsx3-yRQYj9e8bhwP1krSKy3WO-SyoMnLaFi4	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"WdG6HWkoAjNAk7GuShbjEZqYRmHsRTnGs0jeVGN6C4yMhoWgUfCuBvbSuLCSweMxULk88dI2jvIW5P/STcJdBg"}},"unsigned":{"age_ts":1795207473671},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw","$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM"],"prev_events":["$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw"],"content":{"guest_access":"can_join"},"depth":4,"hashes":{"sha256":"sPNwe2OlTBlLkpU+sYVvveBIAnnLKabKivvyPhMRuyk"},"origin_server_ts":1795207473671,"sender":"@alice:fixture.local","state_key":"","type":"m.room.guest_access"}	4
-$Baj13SXAdqwSBrUIs4mo97J9Pq-zXZeNUxA8lmVYT5I	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"gwfurbcltu016NlC9Q1+1D2z2PcdSf4r6gjwSgQfuDfuG14zydh3mcFEA/uckYuLhqpxqbsBBCcxahxiuUO/DA"}},"unsigned":{"age_ts":1795207473673},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw","$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM"],"prev_events":["$V3SIVCFsx3-yRQYj9e8bhwP1krSKy3WO-SyoMnLaFi4"],"content":{"history_visibility":"shared"},"depth":5,"hashes":{"sha256":"ibPywawB8b5WhSjJoAbxsvOwfIBwlMulM016uRrKekI"},"origin_server_ts":1795207473673,"sender":"@alice:fixture.local","state_key":"","type":"m.room.history_visibility"}	4
-$vbDODGwq68Xy2w9HU8So___6bl8w_5a01-tlRD01H_I	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"vQ+NXxkyAFLteXyihKF8qhZUzN/AnLC42qY0MThrsbaQFpMu/CrUdn0VxDkJg3Q+jiDrUwNTzqomGOZShQXBBg"}},"unsigned":{"age_ts":1795207473675},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw","$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM"],"prev_events":["$Baj13SXAdqwSBrUIs4mo97J9Pq-zXZeNUxA8lmVYT5I"],"content":{"join_rule":"invite"},"depth":6,"hashes":{"sha256":"kwBpCQbPg5+tA6/L+LD/JtnqsR57r45nDgUcRI6Acjs"},"origin_server_ts":1795207473675,"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"}	4
-$T8cveHJE3iiz_9NyHYsLxD6493_xGZo-kNCgO5sPL98	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	{"device_id":"CAROLDEV","txn_id":"c2"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"XruGqyJyludVsd+AZrHkG/Y9Qw0F9YZqWTKhMrmlj4YESlLoXow5NbG+w2xXM5tD7srNmQCcTxndYsQH1/1iCw"}},"unsigned":{"age_ts":1795207470167},"room_id":"!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8","auth_events":["$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g","$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo"],"prev_events":["$IB6Y_MqFHnUInKr7a6MPYGsNVclxmbyb2IQOaJ9zE8o"],"content":{"body":"\\u043f\\u043e\\u0441\\u043b\\u0435 \\u043c\\u043e\\u0434\\u0435\\u0440\\u0430\\u0446\\u0438\\u0438","msgtype":"m.text"},"depth":19,"hashes":{"sha256":"IMso7P4xpdCg9QFrSt26/uSeER4aAhRFaGWIjW7h6vA"},"origin_server_ts":1795207470167,"sender":"@carol:fixture.local","type":"m.room.message"}	4
-$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"/qPHk+febzq44FzXARK1qt5LuiSJB2U66v3h75WhvOAhtQn/xaHqtZKfWTKANSNaMaworx8V9SHlvu8mjfuzAg"}},"unsigned":{"age_ts":1795207471127},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"content":{"displayname":"alice","membership":"join"},"depth":2,"hashes":{"sha256":"8guuMaShrFPu9Kw0lshiZXEFwYpFLGiKSmDgAnFfRrs"},"origin_server_ts":1795207471127,"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}	3
-$hGc-bVHtxOWQq2kyjkHViwVwaeomeXD6gNY1YG7Ru94	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"1ApNzBeDLWwcmZKSESc5BA1+VDjiVok7PWpMtuSmuSoy+HjOCjfN86lo1DhN0kwTYzo/1lafSazXdAQCNYZlAQ"}},"unsigned":{"age_ts":1795207471367},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$qdaSMhHXnY8_oHfU5nup32bJkeXRRKOAtJ7fOtFkuf4"],"content":{"guest_access":"can_join"},"depth":6,"hashes":{"sha256":"uBeDZKLQaqcTZ52S915Q3i+GU7gsm85VKOUTHNPYRjk"},"origin_server_ts":1795207471367,"sender":"@alice:fixture.local","state_key":"","type":"m.room.guest_access"}	3
-$TdvUnpfyIvJd25aJQuZ_9dxFEM3OuRnyQaPzkpR-0U4	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"hMeM/jW/P8yTqUPKDHe5B9/OtA17LFGnKb1TIyQ5519j0OO2LXFwK3GChvVrk0bbR4hh/3yD1XDMdoC89eU0Aw"}},"unsigned":{"age_ts":1795207471369},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$hGc-bVHtxOWQq2kyjkHViwVwaeomeXD6gNY1YG7Ru94"],"content":{"name":"Upgraded"},"depth":7,"hashes":{"sha256":"Aa0LOlUkTr/zRsAS7pttpA3DPjbnC9URABSXOlJI+HY"},"origin_server_ts":1795207471369,"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"}	3
-$DeHs04kBmQ6v5qqrgG6-PZYCsEJGcTwh0GkZ6t6UlNg	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"BOBDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"9RDiorF3lprdY8lpmpyxoCZJcoqcPlsbsbcVT1A60sB5t5jRgnSc6nBBR8dt908UKXrE2A3FehqctfwkrQBfAg"}},"unsigned":{"age_ts":1795207472178,"replaces_state":"$BVZ55WKsXsO9Y_5zjc16P94nUc5nSC_It5amjmeNPz0"},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$BVZ55WKsXsO9Y_5zjc16P94nUc5nSC_It5amjmeNPz0","$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$CGNKGFd1iMJ4VauzYuIRlzMUGhURTmoZR2RB_gVc9XM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$BVZ55WKsXsO9Y_5zjc16P94nUc5nSC_It5amjmeNPz0"],"content":{"displayname":"bob","membership":"join"},"depth":9,"hashes":{"sha256":"/n+6QuJhloSHLcyyBQKXvi96mgR7IYpJp8OUG65vtfk"},"origin_server_ts":1795207472178,"sender":"@bob:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	3
-$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"CtcDJNLas8cm6QQA1y8GwSNwfuLt9fOxFTsK8OPE7YnwXI/NptEjOtDHQtCdraGAc8O15As9hyWCYO3wlxLCDA"}},"unsigned":{"age_ts":1795207473405},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":[],"prev_events":["$gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs"],"content":{"displayname":"alice","membership":"join"},"depth":2,"hashes":{"sha256":"cchKFvY9PMqaHwCfwqnsW6TuXBOywvN0/ZiDm85IXvw"},"origin_server_ts":1795207473405,"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}	4
-$EKwILfSMo2TKPtnbO7darzKPbf16GbPgfWrmLoKkHg8	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"rHOm/8Wb0oYxc8Yc8cJL8gC1LCPiObAukMP7fowXLjlbjRhLbQHRiKiClJ0Y4xCw+SiWWqSCw3l9G4qUfuF5Bw"}},"unsigned":{"age_ts":1795207473676},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw","$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM"],"prev_events":["$vbDODGwq68Xy2w9HU8So___6bl8w_5a01-tlRD01H_I"],"content":{"name":"Upgraded"},"depth":7,"hashes":{"sha256":"25Q/ZSZaR8xuTKnYUTz1aarJNPDdErcbzXZggJeFQjQ"},"origin_server_ts":1795207473676,"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"}	4
-$xiDfJR_-0rsK7Mz3X3nRcEQNZryjLFcyLZDG0HBByaQ	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"7+e0PgLnaS62NbQLB9DjVcpb7rtdohEyCp5p7W7de5TsgyBY0WIpgq90F3tqurWmtIaEYkhJ/a7NbmlcKxtqAg"}},"unsigned":{"age_ts":1795207472996},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$kfjBp62ZFSZuLyZb-NxtL8enhuG7dNELmHavdFIuDLw"],"content":{"body":"This room has been replaced","replacement_room":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs"},"depth":11,"hashes":{"sha256":"sAQdtunuwELdzb5Panc4jLINl/XuUyYY0veXnX3m328"},"origin_server_ts":1795207472996,"sender":"@alice:fixture.local","state_key":"","type":"m.room.tombstone"}	3
-$XrnebK1kmZiWWQUdsjTqCXXWpNpF6qT71nt0PKp1ZXM	!TmPykHDOnIszcdrgRJ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"cIP/JIzAy8WLFLnE7l1b3ZYmSx8S6M6l4PFhXaSHlifbhELXuDP1x1PjSaDw7nTQ5rT34BZCACW6piFOB1EpBg"}},"unsigned":{"age_ts":1795207474284,"replaces_state":"$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k"},"room_id":"!TmPykHDOnIszcdrgRJ:fixture.local","auth_events":["$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k","$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM","$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg"],"prev_events":["$xiDfJR_-0rsK7Mz3X3nRcEQNZryjLFcyLZDG0HBByaQ"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":100},"events_default":50,"historical":100,"invite":50,"kick":50,"redact":50,"state_default":50,"users":{"@alice:fixture.local":100},"users_default":0},"depth":12,"hashes":{"sha256":"oV5PUNIzyNu6RTx9Vkehv/RAecomX3S6H/amhi2qEKU"},"origin_server_ts":1795207474284,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	3
-$0JDGzKz56OF2IC1TUd4QCzHYMMXQnpw5Hb1PjnG-EJE	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	{"device_id":"BOBDEV"}	{"signatures":{"fixture.local":{"ed25519:a_VOHe":"hDA5gj13/GnUPqwvQbRygri/fl2mOWNA422QwKk/AzSK4CBEiFSAh3hB9m6mtStGs6m1Sg76CyTvQrCLnbBuBg"}},"unsigned":{"age_ts":1795207474947,"replaces_state":"$a4JlVnZHJp6d7lAW2NBQkNU-exv-IAIbIaS7LjDQoZg"},"room_id":"!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs","auth_events":["$a4JlVnZHJp6d7lAW2NBQkNU-exv-IAIbIaS7LjDQoZg","$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw","$vbDODGwq68Xy2w9HU8So___6bl8w_5a01-tlRD01H_I"],"prev_events":["$a4JlVnZHJp6d7lAW2NBQkNU-exv-IAIbIaS7LjDQoZg"],"content":{"displayname":"bob","membership":"join"},"depth":9,"hashes":{"sha256":"syTg0+CJy4EnPkFo5JsOj0nNQTuQdLhpqRkRdCjdK38"},"origin_server_ts":1795207474947,"sender":"@bob:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
+$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"2Ygo3sUEzR4dIw698j++JI7uFAC8P2FLZKiOhdeeoNJF1hj04UjMW4UkzA/7cKc2baFLR93CenpHnX26/CEmCA"}},"unsigned":{"age_ts":1796402983632},"auth_events":[],"prev_events":[],"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"depth":1,"hashes":{"sha256":"Lcq3QY5oqA1logEk81ElRGIEg6/FGdLfx33aj/ZJaZA"},"origin_server_ts":1796402983632,"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"}	4
+$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"Qb3pGIiDia8JOtbrAxqDfugFnrhQIrVEfwUBmpti+NuomymD98Mz+AVkP8nujR5bK8yLVlBWL1iHvzSEEGBUBQ"}},"unsigned":{"age_ts":1796402983740},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":[],"prev_events":["$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU"],"content":{"displayname":"alice","membership":"join"},"depth":2,"hashes":{"sha256":"+fLHBpJFX8m2u1bN50tR02YOg3zsDMukGvoRrfuUYZc"},"origin_server_ts":1796402983740,"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}	4
+$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"e4ge+xXpJl2m/F8cPMJTULhGkmhQ5AFrjSI+HUBSFdk751knFAlFcrLuiIAbXvaelu1dco//ffbJGT+BRctIBg"}},"unsigned":{"age_ts":1796402983817},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":150},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{},"users_default":0},"depth":3,"hashes":{"sha256":"UIeQE3nVfkQ/E6tiTV0RC5V1f0285SvhZO7z2YR8e0E"},"origin_server_ts":1796402983817,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	4
+$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"9pHeiDSARuOll/l9OfpFWIVPnz0xdPguNI2OoBIaMfWk7ERKdf5i/5Ha0SaucA5sCb/JnUv5hJmwoHa4LXS9Dg"}},"unsigned":{"age_ts":1796402983825},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM"],"content":{"join_rule":"invite"},"depth":4,"hashes":{"sha256":"HVjxeeigAJVwWRpDQSTnbNk1Ml14GV2HgT483jIR8Y4"},"origin_server_ts":1796402983825,"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"}	4
+$zj2MJpUOKe91OHgoVHI0iTt3XFX5J-YN5OAhDtg8gH0	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"rHOGcDbZBGmKbf1t5T5/gxfw6l5+OnfDelm/3HYuSqL7k2Ql5NPxnpN4eL01clSENbNfb2aMpuwvCXIIOwwXBg"}},"unsigned":{"age_ts":1796402983826},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI"],"content":{"history_visibility":"shared"},"depth":5,"hashes":{"sha256":"m8k2rCAErtWRzgS6rUAOy6OUw8bQDC1sJCUjSWxgqvw"},"origin_server_ts":1796402983826,"sender":"@alice:fixture.local","state_key":"","type":"m.room.history_visibility"}	4
+$eM1qCxQ1QNpw0V2CjkahPieJKRQpUnXPAFoRURO5QpE	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"E8t+ixWZGTrcroaPqx9rWGlt+BpvR31MyVrKkaDHqmesmB7tnveKeEOeIpiw0Jy49HM4ezLFR25B+mkRxZIACA"}},"unsigned":{"age_ts":1796402983826},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$zj2MJpUOKe91OHgoVHI0iTt3XFX5J-YN5OAhDtg8gH0"],"content":{"guest_access":"can_join"},"depth":6,"hashes":{"sha256":"ElpGQSksjWRi4Y/r0A5NOp9DKaXtsGVugHwDEW9NQA8"},"origin_server_ts":1796402983826,"sender":"@alice:fixture.local","state_key":"","type":"m.room.guest_access"}	4
+$7G9krOpnwJ2uzMlxnOcu9sofcxYGnojbUz-4G4j88bc	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"Wx7vqd+sO+HYPRLC5w+bHQhLZ4OlSEQZncR0fex3+QWVKsOUSpGFAvD4qDpYwit/l099GtLXU3pkZCK3wTPNBQ"}},"unsigned":{"age_ts":1796402983826},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$eM1qCxQ1QNpw0V2CjkahPieJKRQpUnXPAFoRURO5QpE"],"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"depth":7,"hashes":{"sha256":"yS56UZbuoOT1I/Q4mMJ84wvhL+ydVlh+9iISWnbRUfc"},"origin_server_ts":1796402983826,"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"}	4
+$aoUdJT4hNe-cVVJqz7RvApYjNI3UQ9BM4mRWFkUd8Tc	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"nR1Lhs22P3yyH/5hJe9inki0731LSSbp3XfslRtIikm1RZ8M42SIpfWJ0dDEVSYs7NvQk9vwgRemIhK5O2azDw"}},"unsigned":{"age_ts":1796402983827},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$7G9krOpnwJ2uzMlxnOcu9sofcxYGnojbUz-4G4j88bc"],"content":{"m.topic":{"m.text":[{"body":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"}]},"topic":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"},"depth":8,"hashes":{"sha256":"27O7KRy7yZH4wvETL9VvzFbCc9XLLZLXo4q0xnPHo5M"},"origin_server_ts":1796402983827,"sender":"@alice:fixture.local","state_key":"","type":"m.room.topic"}	4
+$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"7v+shnaMbCWoR4kIU2a0xt3ILWCZEvawXYRTPNMCb1ihlRnzp8jIxiM/CU14yRIz43589SJiYzMzMfLArsNzAA"}},"unsigned":{"age_ts":1796402983928,"invite_room_state":[{"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"m.topic":{"m.text":[{"body":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"}]},"topic":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.topic"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$aoUdJT4hNe-cVVJqz7RvApYjNI3UQ9BM4mRWFkUd8Tc"],"content":{"displayname":"bob","membership":"invite"},"depth":9,"hashes":{"sha256":"78uFAoBlkuuEr2Vy67EPpOCk+uP0Xqccmgp8Sdm2hY0"},"origin_server_ts":1796402983928,"sender":"@alice:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
+$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"yMEIdwwSAJGGu41n71OCf7U5aBkHZ3TuacJmIHqhixm2+EJwL5vavPh+aAVL7vTxMVa5JbSdA7ZXsysiTpuEBQ"}},"unsigned":{"age_ts":1796402984002,"invite_room_state":[{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"m.topic":{"m.text":[{"body":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"}]},"topic":"\\u0434\\u043e \\u043f\\u0435\\u0440\\u0435\\u0435\\u0437\\u0434\\u0430"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.topic"}]},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI"],"content":{"displayname":"carol","membership":"invite"},"depth":10,"hashes":{"sha256":"bibgn+opqOimG78eoeVeVkWM9ywUjCfN9gfz9jkMy/A"},"origin_server_ts":1796402984002,"sender":"@alice:fixture.local","state_key":"@carol:fixture.local","type":"m.room.member"}	4
+$23k_uNNlE6qgiwKigBJ934pamlJEZDWfc0dBANm8Z_o	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"OeJPdr4Vddd4x+fKtLnAGQPGPaTaCpQLXvxuzaMPk7YfvMx521KQQUalMZezH2aIrEPKasE1va4iw+5mjrr4CQ"}},"unsigned":{"age_ts":1796402984728,"invite_room_state":[{"content":{"additional_creators":["@bob:fixture.local"],"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"\\u041a\\u043e\\u043c\\u043d\\u0430\\u0442\\u0430 v12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"topic":"\\u0442\\u0435\\u043c\\u0430 \\u043e\\u0442 carol"},"sender":"@carol:fixture.local","state_key":"","type":"m.room.topic"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI","$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$8UId8TvmVsvOiYalRZ0rrPSI-PMhW9DjKYxPAPJgd-s"],"content":{"displayname":"dave","membership":"invite"},"depth":20,"hashes":{"sha256":"w9fifH3fF7Yjagt9gcHPKYvE79M59I6g8AXg4afu0F8"},"origin_server_ts":1796402984728,"sender":"@alice:fixture.local","state_key":"@dave:fixture.local","type":"m.room.member"}	4
+$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"/HonWzavftbY8OFgM1qeXJZjwfrhcnW/bFB5AJj+B3jtpDb3aj88fTxENyiBqa4gEqPZb1o7jXgH247XjEDKBg"}},"unsigned":{"age_ts":1796402984803},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":[],"prev_events":[],"content":{"room_version":"11"},"depth":1,"hashes":{"sha256":"hISKrBCnAGtm9Mubfc9T08s59jZiyZHRHB6ngGB68Ow"},"origin_server_ts":1796402984803,"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"}	3
+$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"GZW5rd3qjFjXqwfYHNEuHnpga9OgR8nrkNYDNN8bU3ZB1b7jV6/WQ8IgJRpUIZkSYARaMBBcmVg5kNrrUTe1Cw"}},"unsigned":{"age_ts":1796402985037,"invite_room_state":[{"content":{"room_version":"11"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"Upgraded"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$AxxkSTBW7pO2qTUiE-DZgPn2kQktC94Hr08VorFW_H4"],"content":{"displayname":"bob","membership":"invite"},"depth":8,"hashes":{"sha256":"JqhXoBnRd29f104RCnuVbMxyctGdWxaSuq8SqquvHq4"},"origin_server_ts":1796402985037,"sender":"@alice:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	3
+$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"1OBhdBuzouLo5tV8p+13y6KqWFb2o9vlxkv1OnqkaZW5TkbTa/iOrY1l4BOGGPMqFm6ktX0En7hUj+ZUJY4mBw"}},"unsigned":{"age_ts":1796402985300},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":[],"prev_events":["$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw"],"content":{"displayname":"alice","membership":"join"},"depth":2,"hashes":{"sha256":"07TmHgOoLZG+wXam+trBPcgN5DGiFIlNf9p52ARG+b4"},"origin_server_ts":1796402985300,"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}	4
+$KO4cqqTAA98EuKk8ubAHlcOKGrM0hg27oRKRGZbxS_w	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"BpbmDUqIWr94Is+f40KMSnHrvi7Z82C/wYcEXb0dDk0gDVAqpBFKW1aAvvym8r0dG9IRuolzTsqwdPmfPRJCDw"}},"unsigned":{"age_ts":1796402985248},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$lC5-_p0XrElJHgR1nFn099KHuY2yDJLX6ebo4fW4dCo"],"content":{"body":"This room has been replaced","replacement_room":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw"},"depth":11,"hashes":{"sha256":"9QlM20t9ByaSQj9brY3CdABTeQW/qFZ7nhZY58ipqEQ"},"origin_server_ts":1796402985248,"sender":"@alice:fixture.local","state_key":"","type":"m.room.tombstone"}	3
+$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"BOBDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"XnNHm9hv/1cYEdRTo2QMhAnIYYY6Wz85Si9/iNNDn0Mnqle5FwtA0SBf3NFuXTEqX+hKEhjgn7tTvAEjK5JiBg"}},"unsigned":{"age_ts":1796402984111,"replaces_state":"$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI"},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI","$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI"],"prev_events":["$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU"],"content":{"displayname":"bob","membership":"join"},"depth":11,"hashes":{"sha256":"c7feLOSc5kD0mv4RdBwDSKFi/+mZeq3EQ/9NNe9TVfY"},"origin_server_ts":1796402984111,"sender":"@bob:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
+$JUM0tWP8lzimjzQ4LkK3TsxhvKcIadaLP8SWE5pUBtA	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"BOBDEV","txn_id":"b1"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"qGHeEi/otPwCVE38z6NAd3MbJ1jpTN4kd44TautsgwZZYJF6STLyhQzEFZZbVD7WEq0Z2eKzrlS72ta/HvERBQ"}},"unsigned":{"age_ts":1796402984323},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo","$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM"],"prev_events":["$1ExIibLy8COiFTXsE37Y6_xgHMsj4Q-s1MMjX4aWLLw"],"content":{"body":"\\u043e\\u0442\\u0432\\u0435\\u0442 \\u0434\\u043e\\u043f\\u043e\\u043b\\u043d\\u0438\\u0442\\u0435\\u043b\\u044c\\u043d\\u043e\\u0433\\u043e \\u0441\\u043e\\u0437\\u0434\\u0430\\u0442\\u0435\\u043b\\u044f","msgtype":"m.text"},"depth":14,"hashes":{"sha256":"o+wcy6Q7dcL4L30AwiLicVi6ArXclcAkQVQD/Xkx/H4"},"origin_server_ts":1796402984323,"sender":"@bob:fixture.local","type":"m.room.message"}	4
+$RrC3JhZjYGwlOSswdlPBsJ7blfs2ejt0vveNm1Z2fNU	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"CAROLDEV","txn_id":"c1"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"NA6pFf+NNyMa0+jy2L/aD0LyUEXluaB5tGtD4BmLE1DFhTYE38F0MbAM9iu0j6N4B6Va1MKORWnezwe9elWKAQ"}},"unsigned":{"age_ts":1796402984549},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q","$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI"],"prev_events":["$TFuoe7pSUuj0IksrZ2OoUagOj89vGR5s-FnKk-sMyrw"],"content":{"body":"\\u043b\\u0438\\u0448\\u043d\\u0435\\u0435 \\u0441\\u043e\\u043e\\u0431\\u0449\\u0435\\u043d\\u0438\\u0435 carol","msgtype":"m.text"},"depth":17,"hashes":{"sha256":"LXTKrNkmeXrhnZNJ5EozwSquwYkEUlskIqemp1sv4qo"},"origin_server_ts":1796402984549,"sender":"@carol:fixture.local","type":"m.room.message"}	4
+$8UId8TvmVsvOiYalRZ0rrPSI-PMhW9DjKYxPAPJgd-s	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"CAROLDEV","txn_id":"c2"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"oaZ2EMadWl34CZW60JpEXzbjAbjcwW6Iw/5HS4nFTKbe6mylEPQIZT7dJE3/cJiyKTfO7VgfhElpKRjcdS0VAw"}},"unsigned":{"age_ts":1796402984681},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q","$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI"],"prev_events":["$C2VDk0i0G_nTXm8Ozv9shVFa8s8uRm8k7-Z0FbOygB8"],"content":{"body":"\\u043f\\u043e\\u0441\\u043b\\u0435 \\u043c\\u043e\\u0434\\u0435\\u0440\\u0430\\u0446\\u0438\\u0438","msgtype":"m.text"},"depth":19,"hashes":{"sha256":"iefPU7OjKdgiNboFakHbVdqpMmO0eHzeYQUHeYHb4A0"},"origin_server_ts":1796402984681,"sender":"@carol:fixture.local","type":"m.room.message"}	4
+$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"Y3n1SvIbMwyZHKt+U2agxN+pXfnYfXIVnWTbY0VpWd63Yz4kEVlZtxRkN+6H45pFvvhuW/QXHH4Qltv2cve5Cw"}},"unsigned":{"age_ts":1796402985613,"invite_room_state":[{"content":{"predecessor":{"room_id":"!oCjqEhptFJrXucktAZ:fixture.local"},"room_version":"12"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"},{"content":{"join_rule":"invite"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"},{"content":{"name":"Upgraded"},"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"},{"content":{"displayname":"alice","membership":"join"},"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}]},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw","$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU","$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss"],"prev_events":["$eodcHHrqy-6db0o4h_jeEbSaozOfV9xLJtIkj0hViHs"],"content":{"displayname":"bob","membership":"invite"},"depth":8,"hashes":{"sha256":"ciNz/aD6WdEdiqxcfgFrDkXsuzM39r+D9xnwwG1axtc"},"origin_server_ts":1796402985613,"sender":"@alice:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
+$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"BOBDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"PD1h0v6vT+phfVqjrNLHMg+xRbXJmVNNVZ5t+6NtWxjKMy+KBxxPtQbF1Wd70ZrtXaULTws2biY+gKPXenN1AA"}},"unsigned":{"age_ts":1796402985686,"replaces_state":"$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4"},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4","$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw","$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU"],"prev_events":["$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4"],"content":{"displayname":"bob","membership":"join"},"depth":9,"hashes":{"sha256":"wyKB4na9AJxXtBIcm+Xh8lt+LkV5IFwFuysb5KSoIEM"},"origin_server_ts":1796402985686,"sender":"@bob:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	4
+$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"CAROLDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"poPE0eGxw8jKEqAkt62HmfN2TD9kMsgl/dg1iV3Qah23r/SoOjcS1cexqVTyjJeNhdO3bqleAbG8N+ttX1PBAg"}},"unsigned":{"age_ts":1796402984182,"replaces_state":"$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU"},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU","$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI"],"prev_events":["$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo"],"content":{"displayname":"carol","membership":"join"},"depth":12,"hashes":{"sha256":"qsJQDNTRuumTqQTMnDDaDGs94l+FvLJRtzlyBA6DXXM"},"origin_server_ts":1796402984182,"sender":"@carol:fixture.local","state_key":"@carol:fixture.local","type":"m.room.member"}	4
+$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"D7SJq6g+vlqkj4VK+61UmT+vC/lEh9rRrlunPJIUWNKbxQ0FjpghMXYJWjX0il+b65I/e7rnr0a6v4qmjY8WCQ"}},"unsigned":{"age_ts":1796402984885},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg"],"prev_events":["$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg"],"content":{"displayname":"alice","membership":"join"},"depth":2,"hashes":{"sha256":"KYwNWPreIHVDMZilIZqc/qM1tJgOoojjQTjJ6DXs2Hw"},"origin_server_ts":1796402984885,"sender":"@alice:fixture.local","state_key":"@alice:fixture.local","type":"m.room.member"}	3
+$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"BOBDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"EDOvUROoh0UHS2TuHWpnFRVOmb/iPcjF/dFY+JMRm5r23ZTbXOrY0D+6Ayvn/O05P+BgtH5QNr69um/idJq3CA"}},"unsigned":{"age_ts":1796402985129,"replaces_state":"$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc"},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc","$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg"],"prev_events":["$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc"],"content":{"displayname":"bob","membership":"join"},"depth":9,"hashes":{"sha256":"G2p6vSAFKrrew8umoMnlr7dJRedv8C1ud4NkhuE3pUg"},"origin_server_ts":1796402985129,"sender":"@bob:fixture.local","state_key":"@bob:fixture.local","type":"m.room.member"}	3
+$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"mOhtSjAfbo2lWtglYxmtU8UgBpeTHOomgL0OdWSd5+GjFTwIprnxdWKqoy0ska1NcLcWggBhH69szPCmLH8VCw"}},"unsigned":{"age_ts":1796402985338},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss"],"prev_events":["$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":100},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{},"users_default":0},"depth":3,"hashes":{"sha256":"kSXT5qIMoslzyHf8/JRxKpc2YeTCbRrcIV8lXQcTG/c"},"origin_server_ts":1796402985338,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	4
+$zXzQ0NWCM925-Q2Db44QDKPnu9MB5_d41Kt80BvX5lE	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"+DKjk/e9TpxXrBGAzJQJlolFXq5zcqmbUIJ6dFrx+71/wL1hSoWsyk1olRpEl6xyxr4fFZ+yGUmE5u7L8e1gDQ"}},"unsigned":{"age_ts":1796402985376},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw","$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss"],"prev_events":["$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw"],"content":{"guest_access":"can_join"},"depth":4,"hashes":{"sha256":"WCJ41KbCuNOANlrmez5ESzcdWnfSdh6bQAC/zb9V8mY"},"origin_server_ts":1796402985376,"sender":"@alice:fixture.local","state_key":"","type":"m.room.guest_access"}	4
+$hWCh5uxEgcPux0A_o7jrrCqnRIFougJV7PLL9_QFrBw	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"5bxnDCZuwCzZyG6iLK3jsMFt+hwOIZgt/T0xhVmKm/BmUfFCqnxkGR8l9BgtMTXw/duEEuRS0jeU6WZ4oDRoBg"}},"unsigned":{"age_ts":1796402985377},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw","$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss"],"prev_events":["$zXzQ0NWCM925-Q2Db44QDKPnu9MB5_d41Kt80BvX5lE"],"content":{"history_visibility":"shared"},"depth":5,"hashes":{"sha256":"SksjKufj0hfKi50Yt1i695eB/2GvX0T+lrwcGUkg+L0"},"origin_server_ts":1796402985377,"sender":"@alice:fixture.local","state_key":"","type":"m.room.history_visibility"}	4
+$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"4Pq4Z72OIJMXgbBGE79IgIDiTb1VB+ows7+WHvMAl2D1ClgqrSjR/Gn3JXASrsv+7KIqg0x/msgAzPprKCm9Ag"}},"unsigned":{"age_ts":1796402985377},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw","$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss"],"prev_events":["$hWCh5uxEgcPux0A_o7jrrCqnRIFougJV7PLL9_QFrBw"],"content":{"join_rule":"invite"},"depth":6,"hashes":{"sha256":"KtkoGFokyLTEI/Uwc1wuObqOictgP2H9Ehf1OzPzHRE"},"origin_server_ts":1796402985377,"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"}	4
+$eodcHHrqy-6db0o4h_jeEbSaozOfV9xLJtIkj0hViHs	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"O0zP7CG1VUDXYWrATHTTsi8Roz3Wz0abp04xWycP06PPZDph360JnYaM8iWPpbG5BZdIe8Ue9IS50Qv1TkcaCA"}},"unsigned":{"age_ts":1796402985378},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw","$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss"],"prev_events":["$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU"],"content":{"name":"Upgraded"},"depth":7,"hashes":{"sha256":"MVrOx88T59wI3aQbMykf+owYUdPi+7OIyCuY6pbwrQk"},"origin_server_ts":1796402985378,"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"}	4
+$d72H9G2m7DXJMz2jAcOUG1Pdcw5qG45b3o5EY4WKdXY	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"P8ATK5DZHxRLE4OW1ocT+AkbGGLgZQaKO3fz0K7DDwk9xHG7W0T3ySvSWalRkfM4A5rKI+cfyuaXngNzP27VCA"}},"unsigned":{"age_ts":1796402985510,"replaces_state":"$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE"},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$KO4cqqTAA98EuKk8ubAHlcOKGrM0hg27oRKRGZbxS_w"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":100},"events_default":50,"historical":100,"invite":50,"kick":50,"redact":50,"state_default":50,"users":{"@alice:fixture.local":100},"users_default":0},"depth":12,"hashes":{"sha256":"6TebEHeoJstCa6hhXpgwlYT6/0Rlqvwn6caUSZ9BVh0"},"origin_server_ts":1796402985510,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	3
+$1ExIibLy8COiFTXsE37Y6_xgHMsj4Q-s1MMjX4aWLLw	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV","txn_id":"a1"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"aBTOSToMxWsQnozYcgFOQV31qeh9tXqqNoCFoTUS6FvMRNTfpXXkkS50CUD2Exvmu1skKFcwJG+hsb61bKYoDw"}},"unsigned":{"age_ts":1796402984234},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q"],"content":{"body":"\\u043f\\u0440\\u0438\\u0432\\u0435\\u0442 \\u0438\\u0437 v12","msgtype":"m.text"},"depth":13,"hashes":{"sha256":"4F750kRwowG/m55ckbcWtNUyHXMMfZ4Mek3zfXEq8Yg"},"origin_server_ts":1796402984234,"sender":"@alice:fixture.local","type":"m.room.message"}	4
+$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"3yfPZdFQIw+rd+8ALDHTqskQfVkFu9jPlr3uFTVOovY1kJHfSpmcw9mpTeJrczdC/LrnIf6LugfCTN+fdpxJDA"}},"unsigned":{"age_ts":1796402984407,"replaces_state":"$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM"},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM","$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s"],"prev_events":["$JUM0tWP8lzimjzQ4LkK3TsxhvKcIadaLP8SWE5pUBtA"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":150},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{"@carol:fixture.local":50},"users_default":0},"depth":15,"hashes":{"sha256":"i0Fx+XVjSU5gUwLfvIUvFD3FIIhN/YDcRKcznTbWHig"},"origin_server_ts":1796402984407,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	4
+$TFuoe7pSUuj0IksrZ2OoUagOj89vGR5s-FnKk-sMyrw	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"CAROLDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"tLOb+TY8gzWD1o/YjQfZ+YVtI6Kn16ldUfocOMi0+bbLQ4tbVDb34G882LapAzhcTkpNaN17WIjVpvY305wyAA"}},"unsigned":{"age_ts":1796402984486,"replaces_state":"$aoUdJT4hNe-cVVJqz7RvApYjNI3UQ9BM4mRWFkUd8Tc"},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q","$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI"],"prev_events":["$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI"],"content":{"topic":"\\u0442\\u0435\\u043c\\u0430 \\u043e\\u0442 carol"},"depth":16,"hashes":{"sha256":"Njh1kMSAaNbDsg61NJ8f4wfai4SJ97zWvDvvP8nnhHw"},"origin_server_ts":1796402984486,"sender":"@carol:fixture.local","state_key":"","type":"m.room.topic"}	4
+$C2VDk0i0G_nTXm8Ozv9shVFa8s8uRm8k7-Z0FbOygB8	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	{"device_id":"BOBDEV","txn_id":"r1"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"XBGzbMJw2INWetniiajWvj+5HEp14qqfEblNX9P4KIIHm+MALmCw4SMOEgb/UB9mmpftvtt6yCY23fXYOCvMAw"}},"unsigned":{"age_ts":1796402984626},"room_id":"!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU","auth_events":["$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo","$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI"],"prev_events":["$RrC3JhZjYGwlOSswdlPBsJ7blfs2ejt0vveNm1Z2fNU"],"content":{"reason":"\\u043c\\u043e\\u0434\\u0435\\u0440\\u0430\\u0446\\u0438\\u044f","redacts":"$RrC3JhZjYGwlOSswdlPBsJ7blfs2ejt0vveNm1Z2fNU"},"depth":18,"hashes":{"sha256":"zCbCv4qmDlJUZJGTEGuSu5sw9eauGz97Br2lE4ery1U"},"origin_server_ts":1796402984626,"sender":"@bob:fixture.local","type":"m.room.redaction"}	4
+$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"qOJ9H10rjW7GNbKBhpbx8We2LKF8iXTyXHeqEqq10gPpbvkgkjcyQj+oOBtkfoI0PjRapAerTjbhTZF3KMm0Cg"}},"unsigned":{"age_ts":1796402984968},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"content":{"ban":50,"events":{"m.room.avatar":50,"m.room.canonical_alias":50,"m.room.encryption":100,"m.room.history_visibility":100,"m.room.name":50,"m.room.power_levels":100,"m.room.server_acl":100,"m.room.tombstone":100},"events_default":0,"historical":100,"invite":0,"kick":50,"redact":50,"state_default":50,"users":{"@alice:fixture.local":100},"users_default":0},"depth":3,"hashes":{"sha256":"ci+tnPDIIjId/fu4pGhAzrDowpVsOKlE03Kz2XoBDNE"},"origin_server_ts":1796402984968,"sender":"@alice:fixture.local","state_key":"","type":"m.room.power_levels"}	3
+$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"pexq55bxTTATaXvrnEiKSK4HpQQBr+e6fw2daraQAyQQ1HfUIMZBaQXrXavSNWCwoBmqyzH+De/JplzI+W1CCg"}},"unsigned":{"age_ts":1796402984979},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE"],"content":{"join_rule":"invite"},"depth":4,"hashes":{"sha256":"uy8FbC5KVkUV3bEVgnbFCxMatwvTXiTZRhzYdtnnRec"},"origin_server_ts":1796402984979,"sender":"@alice:fixture.local","state_key":"","type":"m.room.join_rules"}	3
+$BMZKBFtuRpqtsbCNg8Cc_GO2z78g1kBfUl7OjGU8xUc	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"VyvJaijkTgVyzmPPT8oeM8/ktvchY1hbQX/n7Rrad8dSupwkD7Y1DzZqpcHxE2F++mG1S0mvovLrlV4pag7jCw"}},"unsigned":{"age_ts":1796402984980},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ"],"content":{"history_visibility":"shared"},"depth":5,"hashes":{"sha256":"OM/Ey3EpiFZ+p62hdpIF5Cw8rdcbbm5p5R7L6I4LlTI"},"origin_server_ts":1796402984980,"sender":"@alice:fixture.local","state_key":"","type":"m.room.history_visibility"}	3
+$mJDq6hzhdBkQre25kJgHNh8iUpDK4JuQNizrP20r2wI	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"QHhGfoLa9TNB/mpa86sXhVQHXtAH8xsgn1v/1XU/2DrMPn5zqQCH51AKnELhrxSTusH/0bBmBILYZ80bvYZGCQ"}},"unsigned":{"age_ts":1796402984981},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$BMZKBFtuRpqtsbCNg8Cc_GO2z78g1kBfUl7OjGU8xUc"],"content":{"guest_access":"can_join"},"depth":6,"hashes":{"sha256":"HXq3oU5M13oDGIDSU/OEEjezkAx4TwpZpHGY+dIihLc"},"origin_server_ts":1796402984981,"sender":"@alice:fixture.local","state_key":"","type":"m.room.guest_access"}	3
+$AxxkSTBW7pO2qTUiE-DZgPn2kQktC94Hr08VorFW_H4	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"FdgiMwmzIO1IdjxaXMhiUPuZrw+kVtB9/bPX4zAIZrhjKEqwsqEzFO7y0aMvWsf95GzRSh5H1AS3RGKGExJQDA"}},"unsigned":{"age_ts":1796402984981},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$mJDq6hzhdBkQre25kJgHNh8iUpDK4JuQNizrP20r2wI"],"content":{"name":"Upgraded"},"depth":7,"hashes":{"sha256":"56hziRtZwH33ujTIkDnpVj7Vq2aPoWhUh/FQSdYzPDo"},"origin_server_ts":1796402984981,"sender":"@alice:fixture.local","state_key":"","type":"m.room.name"}	3
+$lC5-_p0XrElJHgR1nFn099KHuY2yDJLX6ebo4fW4dCo	!oCjqEhptFJrXucktAZ:fixture.local	{"device_id":"ALICEDEV","txn_id":"u1"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"T+Ggz0TKKgVarN7xvcCsx7OsfUWq6DiPCagWS06ZwgKaAfR+G5kJmBi7Q8MvW4XT1ykIen6bItwMsQDzBvoeBA"}},"unsigned":{"age_ts":1796402985202},"room_id":"!oCjqEhptFJrXucktAZ:fixture.local","auth_events":["$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE","$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg","$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M"],"prev_events":["$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w"],"content":{"body":"\\u0434\\u043e \\u0437\\u0430\\u043c\\u0435\\u043d\\u044b","msgtype":"m.text"},"depth":10,"hashes":{"sha256":"TQA/R1ABOQDuFL7yiUMqIh+sIRr65VpPwG8cvSsW13s"},"origin_server_ts":1796402985202,"sender":"@alice:fixture.local","type":"m.room.message"}	3
+$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"ALICEDEV"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"eVZMl2mPOYElEFQ2QfFICP11WZCzuoqpSLax6IMeOYxkIZifwQ11P6zjr1mwGRZvztMgCgCFziyxPVn/35FQAQ"}},"unsigned":{"age_ts":1796402985239},"auth_events":[],"prev_events":[],"content":{"predecessor":{"room_id":"!oCjqEhptFJrXucktAZ:fixture.local"},"room_version":"12"},"depth":1,"hashes":{"sha256":"nxEeet4Jsnq0pnyoUBn6JGViMQpJhSIxu4lYjNjH9UA"},"origin_server_ts":1796402985239,"sender":"@alice:fixture.local","state_key":"","type":"m.room.create"}	4
+$JSzfKIyz69mK7EP0vlPvpaPvwn89icd1kmWgqqtVN2o	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	{"device_id":"BOBDEV","txn_id":"u2"}	{"signatures":{"fixture.local":{"ed25519:a_tHGh":"C7wCNUremcuKDbd0jCNLi5p4VKrGxKvU3awyFcIjt3VQbEJ8vPF/BLBWiLs2eRDAhtGAo4cnNw9lGu9YrGgIDg"}},"unsigned":{"age_ts":1796402985733},"room_id":"!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw","auth_events":["$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE","$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw"],"prev_events":["$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE"],"content":{"body":"\\u043f\\u043e\\u0441\\u043b\\u0435 \\u0437\\u0430\\u043c\\u0435\\u043d\\u044b","msgtype":"m.text"},"depth":10,"hashes":{"sha256":"ZxYgie0IoJLcSWz5GCzUfb3iajeuDZYO7lvDn0CzRj0"},"origin_server_ts":1796402985733,"sender":"@bob:fixture.local","type":"m.room.message"}	4
+\.
+
+
+--
+-- Data for Name: event_to_state_groups; Type: TABLE DATA; Schema: synapse; Owner: -
+--
+
+COPY synapse.event_to_state_groups (event_id, state_group) FROM stdin;
+$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	2
+$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s	3
+$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM	4
+$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI	5
+$zj2MJpUOKe91OHgoVHI0iTt3XFX5J-YN5OAhDtg8gH0	6
+$eM1qCxQ1QNpw0V2CjkahPieJKRQpUnXPAFoRURO5QpE	7
+$7G9krOpnwJ2uzMlxnOcu9sofcxYGnojbUz-4G4j88bc	8
+$aoUdJT4hNe-cVVJqz7RvApYjNI3UQ9BM4mRWFkUd8Tc	9
+$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI	10
+$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU	11
+$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo	12
+$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q	13
+$1ExIibLy8COiFTXsE37Y6_xgHMsj4Q-s1MMjX4aWLLw	13
+$JUM0tWP8lzimjzQ4LkK3TsxhvKcIadaLP8SWE5pUBtA	13
+$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI	14
+$TFuoe7pSUuj0IksrZ2OoUagOj89vGR5s-FnKk-sMyrw	15
+$RrC3JhZjYGwlOSswdlPBsJ7blfs2ejt0vveNm1Z2fNU	15
+$C2VDk0i0G_nTXm8Ozv9shVFa8s8uRm8k7-Z0FbOygB8	15
+$8UId8TvmVsvOiYalRZ0rrPSI-PMhW9DjKYxPAPJgd-s	15
+$23k_uNNlE6qgiwKigBJ934pamlJEZDWfc0dBANm8Z_o	16
+$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg	18
+$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M	19
+$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE	20
+$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ	21
+$BMZKBFtuRpqtsbCNg8Cc_GO2z78g1kBfUl7OjGU8xUc	22
+$mJDq6hzhdBkQre25kJgHNh8iUpDK4JuQNizrP20r2wI	23
+$AxxkSTBW7pO2qTUiE-DZgPn2kQktC94Hr08VorFW_H4	24
+$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc	25
+$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w	26
+$lC5-_p0XrElJHgR1nFn099KHuY2yDJLX6ebo4fW4dCo	26
+$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	28
+$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss	30
+$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw	31
+$zXzQ0NWCM925-Q2Db44QDKPnu9MB5_d41Kt80BvX5lE	32
+$hWCh5uxEgcPux0A_o7jrrCqnRIFougJV7PLL9_QFrBw	33
+$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU	34
+$eodcHHrqy-6db0o4h_jeEbSaozOfV9xLJtIkj0hViHs	35
+$KO4cqqTAA98EuKk8ubAHlcOKGrM0hg27oRKRGZbxS_w	29
+$d72H9G2m7DXJMz2jAcOUG1Pdcw5qG45b3o5EY4WKdXY	36
+$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4	38
+$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE	39
+$JSzfKIyz69mK7EP0vlPvpaPvwn89icd1kmWgqqtVN2o	39
 \.
 
 
@@ -654,48 +766,48 @@ $0JDGzKz56OF2IC1TUd4QCzHYMMXQnpw5Hb1PjnG-EJE	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-Nwa
 --
 
 COPY synapse.events (topological_ordering, event_id, type, room_id, content, unrecognized_keys, processed, outlier, depth, origin_server_ts, received_ts, sender, contains_url, instance_name, stream_ordering, state_key, rejection_reason) FROM stdin;
-1	$k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	m.room.create	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	1	1795207465042	1795207465456	@alice:fixture.local	f	master	2		\N
-2	$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY	m.room.member	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	2	1795207465678	1795207465785	@alice:fixture.local	f	master	3	@alice:fixture.local	\N
-3	$Qm08roCbHNOKn_U7aDmXxv0ugt_Ywfp3QJxoD0TR3dc	m.room.power_levels	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	3	1795207465971	1795207466156	@alice:fixture.local	f	master	4		\N
-4	$-uuwc1aF5XTxPB6Mkt8cBW5p9oMhb5RaFMGdGw__59M	m.room.join_rules	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	4	1795207466008	1795207466156	@alice:fixture.local	f	master	5		\N
-5	$F1y8uIj5FgVBf3PjTbk3HE6a6HWIbgcphEyODucCuCY	m.room.history_visibility	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	5	1795207466010	1795207466156	@alice:fixture.local	f	master	6		\N
-6	$-gch8UEWgJJBGUBv9oQh7oGzzwjIAEX2gQmS221AYrM	m.room.guest_access	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	6	1795207466012	1795207466156	@alice:fixture.local	f	master	7		\N
-7	$NM4fHJAwtOtVzoRQjpWUB22LqWnLsPXJ0iU5CB3eRr8	m.room.name	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	7	1795207466013	1795207466156	@alice:fixture.local	f	master	8		\N
-8	$F7BYkKJ01hXYFsnIQPLDQqISu1FCLLUVbeTssIwZbfs	m.room.topic	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	8	1795207466015	1795207466156	@alice:fixture.local	f	master	9		\N
-9	$hFZ1HQrK_L3kozXkhZXa4QT3ZYre1M76ihDOKYuZxOk	m.room.member	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	9	1795207466340	1795207466498	@alice:fixture.local	f	master	10	@bob:fixture.local	\N
-10	$yavng1ULZJoa2puyE_q89QoPBbnrIlUPAApo8aJhk7c	m.room.member	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	10	1795207466879	1795207467131	@alice:fixture.local	f	master	11	@carol:fixture.local	\N
-11	$J0UgdHGCGiPbDAZ6KfYDw1w-SoGA4YD9__GsPgiE1wc	m.room.member	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	11	1795207467395	1795207467528	@bob:fixture.local	f	master	12	@bob:fixture.local	\N
-12	$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo	m.room.member	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	12	1795207467828	1795207468015	@carol:fixture.local	f	master	13	@carol:fixture.local	\N
-13	$mNxnb85BU-7gj_Yj5-ZFwKCENrR8fwPvTmb67Y4jQVE	m.room.message	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	13	1795207468430	1795207468531	@alice:fixture.local	f	master	14	\N	\N
-14	$r1YKR60rTXUkMJNmK7YEsGI9DZCpZ-KxEJhSHXtl5dA	m.room.message	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	14	1795207468661	1795207468786	@bob:fixture.local	f	master	15	\N	\N
-15	$DrauGC1CJLHzQQrcADyz_yygbpzOSJfiIJhhDIvNp6g	m.room.power_levels	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	15	1795207468913	1795207469056	@alice:fixture.local	f	master	16		\N
-16	$8733C3VE4Yuihm9GWz7HX2r4HnxpJTlY58UQ-r_9P98	m.room.topic	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	16	1795207469228	1795207469331	@carol:fixture.local	f	master	17		\N
-17	$Wyp2x2yyuwDp96HwopQg6nD0nNRpdKHh-h8tzzYpudI	m.room.message	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	17	1795207469530	1795207469681	@carol:fixture.local	f	master	18	\N	\N
-18	$IB6Y_MqFHnUInKr7a6MPYGsNVclxmbyb2IQOaJ9zE8o	m.room.redaction	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	18	1795207469897	1795207469978	@bob:fixture.local	f	master	19	\N	\N
-19	$T8cveHJE3iiz_9NyHYsLxD6493_xGZo-kNCgO5sPL98	m.room.message	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	19	1795207470167	1795207470231	@carol:fixture.local	f	master	20	\N	\N
-20	$v0ISLQuPaNYS4pxp2Cr_FmFHwRUpKWXq42cbH6KOs5A	m.room.member	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	\N	\N	t	f	20	1795207470640	1795207470739	@alice:fixture.local	f	master	21	@dave:fixture.local	\N
-1	$hV2MoxVZsebubspeFJzkcfYGwfkEg9ptfVXVGe2EdXg	m.room.create	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	1	1795207470947	1795207471023	@alice:fixture.local	f	master	22		\N
-2	$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM	m.room.member	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	2	1795207471127	1795207471204	@alice:fixture.local	f	master	23	@alice:fixture.local	\N
-3	$XbRqAl2k7pJ0URelOQ8HzIwmsBPqXUFoHZzQeTj0Q3k	m.room.power_levels	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	3	1795207471332	1795207471478	@alice:fixture.local	f	master	24		\N
-4	$CGNKGFd1iMJ4VauzYuIRlzMUGhURTmoZR2RB_gVc9XM	m.room.join_rules	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	4	1795207471364	1795207471478	@alice:fixture.local	f	master	25		\N
-5	$qdaSMhHXnY8_oHfU5nup32bJkeXRRKOAtJ7fOtFkuf4	m.room.history_visibility	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	5	1795207471366	1795207471478	@alice:fixture.local	f	master	26		\N
-6	$hGc-bVHtxOWQq2kyjkHViwVwaeomeXD6gNY1YG7Ru94	m.room.guest_access	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	6	1795207471367	1795207471478	@alice:fixture.local	f	master	27		\N
-7	$TdvUnpfyIvJd25aJQuZ_9dxFEM3OuRnyQaPzkpR-0U4	m.room.name	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	7	1795207471369	1795207471478	@alice:fixture.local	f	master	28		\N
-8	$BVZ55WKsXsO9Y_5zjc16P94nUc5nSC_It5amjmeNPz0	m.room.member	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	8	1795207471769	1795207471982	@alice:fixture.local	f	master	29	@bob:fixture.local	\N
-9	$DeHs04kBmQ6v5qqrgG6-PZYCsEJGcTwh0GkZ6t6UlNg	m.room.member	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	9	1795207472178	1795207472265	@bob:fixture.local	f	master	30	@bob:fixture.local	\N
-10	$kfjBp62ZFSZuLyZb-NxtL8enhuG7dNELmHavdFIuDLw	m.room.message	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	10	1795207472475	1795207472612	@alice:fixture.local	f	master	31	\N	\N
-1	$gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	m.room.create	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	1	1795207472866	1795207473212	@alice:fixture.local	f	master	32		\N
-2	$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM	m.room.member	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	2	1795207473405	1795207473520	@alice:fixture.local	f	master	33	@alice:fixture.local	\N
-3	$Hlz9ZCRsLEp5gWos4d2CZkXAVyPOnG-MlVwNW_nUkKw	m.room.power_levels	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	3	1795207473638	1795207473811	@alice:fixture.local	f	master	34		\N
-4	$V3SIVCFsx3-yRQYj9e8bhwP1krSKy3WO-SyoMnLaFi4	m.room.guest_access	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	4	1795207473671	1795207473811	@alice:fixture.local	f	master	35		\N
-5	$Baj13SXAdqwSBrUIs4mo97J9Pq-zXZeNUxA8lmVYT5I	m.room.history_visibility	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	5	1795207473673	1795207473811	@alice:fixture.local	f	master	36		\N
-6	$vbDODGwq68Xy2w9HU8So___6bl8w_5a01-tlRD01H_I	m.room.join_rules	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	6	1795207473675	1795207473811	@alice:fixture.local	f	master	37		\N
-7	$EKwILfSMo2TKPtnbO7darzKPbf16GbPgfWrmLoKkHg8	m.room.name	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	7	1795207473676	1795207473811	@alice:fixture.local	f	master	38		\N
-11	$xiDfJR_-0rsK7Mz3X3nRcEQNZryjLFcyLZDG0HBByaQ	m.room.tombstone	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	11	1795207472996	1795207473990	@alice:fixture.local	f	master	39		\N
-12	$XrnebK1kmZiWWQUdsjTqCXXWpNpF6qT71nt0PKp1ZXM	m.room.power_levels	!TmPykHDOnIszcdrgRJ:fixture.local	\N	\N	t	f	12	1795207474284	1795207474412	@alice:fixture.local	f	master	40		\N
-9	$0JDGzKz56OF2IC1TUd4QCzHYMMXQnpw5Hb1PjnG-EJE	m.room.member	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	9	1795207474947	1795207475070	@bob:fixture.local	f	master	42	@bob:fixture.local	\N
-8	$a4JlVnZHJp6d7lAW2NBQkNU-exv-IAIbIaS7LjDQoZg	m.room.member	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	8	1795207474632	1795207474745	@alice:fixture.local	f	master	41	@bob:fixture.local	\N
-10	$B1jH6c-cRFrOWR0PnkgFCDZK4z7TzA8F_HS7VCEDC4o	m.room.message	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	\N	\N	t	f	10	1795207475260	1795207475420	@bob:fixture.local	f	master	43	\N	\N
+1	$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.create	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	1	1796402983632	1796402983691	@alice:fixture.local	f	master	2		\N
+2	$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s	m.room.member	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	2	1796402983740	1796402983772	@alice:fixture.local	f	master	3	@alice:fixture.local	\N
+3	$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM	m.room.power_levels	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	3	1796402983817	1796402983881	@alice:fixture.local	f	master	4		\N
+4	$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI	m.room.join_rules	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	4	1796402983825	1796402983881	@alice:fixture.local	f	master	5		\N
+5	$zj2MJpUOKe91OHgoVHI0iTt3XFX5J-YN5OAhDtg8gH0	m.room.history_visibility	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	5	1796402983826	1796402983881	@alice:fixture.local	f	master	6		\N
+6	$eM1qCxQ1QNpw0V2CjkahPieJKRQpUnXPAFoRURO5QpE	m.room.guest_access	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	6	1796402983826	1796402983881	@alice:fixture.local	f	master	7		\N
+7	$7G9krOpnwJ2uzMlxnOcu9sofcxYGnojbUz-4G4j88bc	m.room.name	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	7	1796402983826	1796402983881	@alice:fixture.local	f	master	8		\N
+8	$aoUdJT4hNe-cVVJqz7RvApYjNI3UQ9BM4mRWFkUd8Tc	m.room.topic	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	8	1796402983827	1796402983881	@alice:fixture.local	f	master	9		\N
+9	$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI	m.room.member	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	9	1796402983928	1796402983954	@alice:fixture.local	f	master	10	@bob:fixture.local	\N
+10	$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU	m.room.member	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	10	1796402984002	1796402984035	@alice:fixture.local	f	master	11	@carol:fixture.local	\N
+11	$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo	m.room.member	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	11	1796402984111	1796402984132	@bob:fixture.local	f	master	12	@bob:fixture.local	\N
+12	$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q	m.room.member	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	12	1796402984182	1796402984194	@carol:fixture.local	f	master	13	@carol:fixture.local	\N
+13	$1ExIibLy8COiFTXsE37Y6_xgHMsj4Q-s1MMjX4aWLLw	m.room.message	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	13	1796402984234	1796402984285	@alice:fixture.local	f	master	14	\N	\N
+14	$JUM0tWP8lzimjzQ4LkK3TsxhvKcIadaLP8SWE5pUBtA	m.room.message	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	14	1796402984323	1796402984370	@bob:fixture.local	f	master	15	\N	\N
+15	$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI	m.room.power_levels	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	15	1796402984407	1796402984440	@alice:fixture.local	f	master	16		\N
+16	$TFuoe7pSUuj0IksrZ2OoUagOj89vGR5s-FnKk-sMyrw	m.room.topic	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	16	1796402984486	1796402984510	@carol:fixture.local	f	master	17		\N
+17	$RrC3JhZjYGwlOSswdlPBsJ7blfs2ejt0vveNm1Z2fNU	m.room.message	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	17	1796402984549	1796402984593	@carol:fixture.local	f	master	18	\N	\N
+18	$C2VDk0i0G_nTXm8Ozv9shVFa8s8uRm8k7-Z0FbOygB8	m.room.redaction	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	18	1796402984626	1796402984639	@bob:fixture.local	f	master	19	\N	\N
+19	$8UId8TvmVsvOiYalRZ0rrPSI-PMhW9DjKYxPAPJgd-s	m.room.message	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	19	1796402984681	1796402984701	@carol:fixture.local	f	master	20	\N	\N
+20	$23k_uNNlE6qgiwKigBJ934pamlJEZDWfc0dBANm8Z_o	m.room.member	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	\N	\N	t	f	20	1796402984728	1796402984756	@alice:fixture.local	f	master	21	@dave:fixture.local	\N
+1	$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg	m.room.create	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	1	1796402984803	1796402984824	@alice:fixture.local	f	master	22		\N
+2	$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M	m.room.member	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	2	1796402984885	1796402984907	@alice:fixture.local	f	master	23	@alice:fixture.local	\N
+3	$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE	m.room.power_levels	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	3	1796402984968	1796402985010	@alice:fixture.local	f	master	24		\N
+4	$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ	m.room.join_rules	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	4	1796402984979	1796402985010	@alice:fixture.local	f	master	25		\N
+5	$BMZKBFtuRpqtsbCNg8Cc_GO2z78g1kBfUl7OjGU8xUc	m.room.history_visibility	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	5	1796402984980	1796402985010	@alice:fixture.local	f	master	26		\N
+6	$mJDq6hzhdBkQre25kJgHNh8iUpDK4JuQNizrP20r2wI	m.room.guest_access	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	6	1796402984981	1796402985010	@alice:fixture.local	f	master	27		\N
+7	$AxxkSTBW7pO2qTUiE-DZgPn2kQktC94Hr08VorFW_H4	m.room.name	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	7	1796402984981	1796402985010	@alice:fixture.local	f	master	28		\N
+8	$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc	m.room.member	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	8	1796402985037	1796402985090	@alice:fixture.local	f	master	29	@bob:fixture.local	\N
+9	$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w	m.room.member	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	9	1796402985129	1796402985146	@bob:fixture.local	f	master	30	@bob:fixture.local	\N
+10	$lC5-_p0XrElJHgR1nFn099KHuY2yDJLX6ebo4fW4dCo	m.room.message	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	10	1796402985202	1796402985220	@alice:fixture.local	f	master	31	\N	\N
+1	$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.create	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	1	1796402985239	1796402985278	@alice:fixture.local	f	master	32		\N
+2	$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss	m.room.member	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	2	1796402985300	1796402985314	@alice:fixture.local	f	master	33	@alice:fixture.local	\N
+3	$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw	m.room.power_levels	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	3	1796402985338	1796402985403	@alice:fixture.local	f	master	34		\N
+4	$zXzQ0NWCM925-Q2Db44QDKPnu9MB5_d41Kt80BvX5lE	m.room.guest_access	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	4	1796402985376	1796402985403	@alice:fixture.local	f	master	35		\N
+5	$hWCh5uxEgcPux0A_o7jrrCqnRIFougJV7PLL9_QFrBw	m.room.history_visibility	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	5	1796402985377	1796402985403	@alice:fixture.local	f	master	36		\N
+6	$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU	m.room.join_rules	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	6	1796402985377	1796402985403	@alice:fixture.local	f	master	37		\N
+7	$eodcHHrqy-6db0o4h_jeEbSaozOfV9xLJtIkj0hViHs	m.room.name	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	7	1796402985378	1796402985403	@alice:fixture.local	f	master	38		\N
+12	$d72H9G2m7DXJMz2jAcOUG1Pdcw5qG45b3o5EY4WKdXY	m.room.power_levels	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	12	1796402985510	1796402985539	@alice:fixture.local	f	master	40		\N
+11	$KO4cqqTAA98EuKk8ubAHlcOKGrM0hg27oRKRGZbxS_w	m.room.tombstone	!oCjqEhptFJrXucktAZ:fixture.local	\N	\N	t	f	11	1796402985248	1796402985445	@alice:fixture.local	f	master	39		\N
+8	$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4	m.room.member	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	8	1796402985613	1796402985639	@alice:fixture.local	f	master	41	@bob:fixture.local	\N
+9	$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE	m.room.member	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	9	1796402985686	1796402985703	@bob:fixture.local	f	master	42	@bob:fixture.local	\N
+10	$JSzfKIyz69mK7EP0vlPvpaPvwn89icd1kmWgqqtVN2o	m.room.message	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	\N	\N	t	f	10	1796402985733	1796402985752	@bob:fixture.local	f	master	43	\N	\N
 \.
 
 
@@ -744,11 +856,19 @@ COPY synapse.pushers (id, user_name, access_token, profile_tag, kind, app_id, ap
 
 
 --
+-- Data for Name: receipts_linearized; Type: TABLE DATA; Schema: synapse; Owner: -
+--
+
+COPY synapse.receipts_linearized (stream_id, room_id, receipt_type, user_id, event_id, data, instance_name, event_stream_ordering, thread_id) FROM stdin;
+\.
+
+
+--
 -- Data for Name: redactions; Type: TABLE DATA; Schema: synapse; Owner: -
 --
 
 COPY synapse.redactions (event_id, redacts, have_censored, received_ts, recheck) FROM stdin;
-$IB6Y_MqFHnUInKr7a6MPYGsNVclxmbyb2IQOaJ9zE8o	$Wyp2x2yyuwDp96HwopQg6nD0nNRpdKHh-h8tzzYpudI	f	1795207470009	f
+$C2VDk0i0G_nTXm8Ozv9shVFa8s8uRm8k7-Z0FbOygB8	$RrC3JhZjYGwlOSswdlPBsJ7blfs2ejt0vveNm1Z2fNU	f	1796402984647	f
 \.
 
 
@@ -781,7 +901,7 @@ COPY synapse.room_account_data (user_id, room_id, account_data_type, stream_id, 
 --
 
 COPY synapse.room_aliases (room_alias, room_id, creator) FROM stdin;
-#v12:fixture.local	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	@alice:fixture.local
+#v12:fixture.local	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	@alice:fixture.local
 \.
 
 
@@ -790,18 +910,18 @@ COPY synapse.room_aliases (room_alias, room_id, creator) FROM stdin;
 --
 
 COPY synapse.room_memberships (event_id, user_id, sender, room_id, membership, forgotten, display_name, avatar_url, event_stream_ordering, participant) FROM stdin;
-$hFZ1HQrK_L3kozXkhZXa4QT3ZYre1M76ihDOKYuZxOk	@bob:fixture.local	@alice:fixture.local	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	invite	0	bob	\N	10	f
-$yavng1ULZJoa2puyE_q89QoPBbnrIlUPAApo8aJhk7c	@carol:fixture.local	@alice:fixture.local	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	invite	0	carol	\N	11	f
-$8TIUzSbrKoa-Nbna2iYpHrRIGvb2fK2qIiUhcKvNhwY	@alice:fixture.local	@alice:fixture.local	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	join	0	alice	\N	3	t
-$J0UgdHGCGiPbDAZ6KfYDw1w-SoGA4YD9__GsPgiE1wc	@bob:fixture.local	@bob:fixture.local	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	join	0	bob	\N	12	t
-$y8_mQljL_yzMOhf7xWWOfv6Bc3yc2U6H4eGzW1aEPFo	@carol:fixture.local	@carol:fixture.local	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	join	0	carol	\N	13	t
-$v0ISLQuPaNYS4pxp2Cr_FmFHwRUpKWXq42cbH6KOs5A	@dave:fixture.local	@alice:fixture.local	!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	invite	0	dave	\N	21	f
-$BVZ55WKsXsO9Y_5zjc16P94nUc5nSC_It5amjmeNPz0	@bob:fixture.local	@alice:fixture.local	!TmPykHDOnIszcdrgRJ:fixture.local	invite	0	bob	\N	29	f
-$DeHs04kBmQ6v5qqrgG6-PZYCsEJGcTwh0GkZ6t6UlNg	@bob:fixture.local	@bob:fixture.local	!TmPykHDOnIszcdrgRJ:fixture.local	join	0	bob	\N	30	f
-$cm1qrDSg1I090B7N0RRLe-EGDepBLAJ68N4IDbDdoWM	@alice:fixture.local	@alice:fixture.local	!TmPykHDOnIszcdrgRJ:fixture.local	join	0	alice	\N	23	t
-$JgSSaAJM-C6drR0J-lOaqEF2enP6NMUaJkZlHCikiIM	@alice:fixture.local	@alice:fixture.local	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	join	0	alice	\N	33	f
-$a4JlVnZHJp6d7lAW2NBQkNU-exv-IAIbIaS7LjDQoZg	@bob:fixture.local	@alice:fixture.local	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	invite	0	bob	\N	41	f
-$0JDGzKz56OF2IC1TUd4QCzHYMMXQnpw5Hb1PjnG-EJE	@bob:fixture.local	@bob:fixture.local	!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	join	0	bob	\N	42	t
+$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI	@bob:fixture.local	@alice:fixture.local	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	invite	0	bob	\N	10	f
+$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU	@carol:fixture.local	@alice:fixture.local	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	invite	0	carol	\N	11	f
+$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s	@alice:fixture.local	@alice:fixture.local	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	join	0	alice	\N	3	t
+$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo	@bob:fixture.local	@bob:fixture.local	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	join	0	bob	\N	12	t
+$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q	@carol:fixture.local	@carol:fixture.local	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	join	0	carol	\N	13	t
+$23k_uNNlE6qgiwKigBJ934pamlJEZDWfc0dBANm8Z_o	@dave:fixture.local	@alice:fixture.local	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	invite	0	dave	\N	21	f
+$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc	@bob:fixture.local	@alice:fixture.local	!oCjqEhptFJrXucktAZ:fixture.local	invite	0	bob	\N	29	f
+$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w	@bob:fixture.local	@bob:fixture.local	!oCjqEhptFJrXucktAZ:fixture.local	join	0	bob	\N	30	f
+$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M	@alice:fixture.local	@alice:fixture.local	!oCjqEhptFJrXucktAZ:fixture.local	join	0	alice	\N	23	t
+$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss	@alice:fixture.local	@alice:fixture.local	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	join	0	alice	\N	33	f
+$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4	@bob:fixture.local	@alice:fixture.local	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	invite	0	bob	\N	41	f
+$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE	@bob:fixture.local	@bob:fixture.local	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	join	0	bob	\N	42	t
 \.
 
 
@@ -818,9 +938,144 @@ COPY synapse.room_tags (user_id, room_id, tag, content) FROM stdin;
 --
 
 COPY synapse.rooms (room_id, is_public, creator, room_version, has_auth_chain_index) FROM stdin;
-!k0VFWGD6FN1gwSvyMvPmKhHAsI24vcdFrKp9f9ct-P8	f	@alice:fixture.local	12	t
-!TmPykHDOnIszcdrgRJ:fixture.local	f	@alice:fixture.local	11	t
-!gjINBAxzgofB30rx2WDy-9wxEJpWI0-NwadMiO6IsZs	f	@alice:fixture.local	12	t
+!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	f	@alice:fixture.local	12	t
+!oCjqEhptFJrXucktAZ:fixture.local	f	@alice:fixture.local	11	t
+!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	f	@alice:fixture.local	12	t
+\.
+
+
+--
+-- Data for Name: state_group_edges; Type: TABLE DATA; Schema: synapse; Owner: -
+--
+
+COPY synapse.state_group_edges (state_group, prev_state_group) FROM stdin;
+2	1
+3	2
+4	3
+5	4
+6	5
+7	6
+8	7
+9	8
+10	9
+11	10
+12	11
+13	12
+14	13
+15	14
+16	15
+18	17
+19	18
+20	19
+21	20
+22	21
+23	22
+24	23
+25	24
+26	25
+28	27
+29	26
+30	28
+31	30
+32	31
+33	32
+34	33
+35	34
+36	29
+37	35
+38	35
+39	38
+\.
+
+
+--
+-- Data for Name: state_groups; Type: TABLE DATA; Schema: synapse; Owner: -
+--
+
+COPY synapse.state_groups (id, room_id, event_id) FROM stdin;
+1	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU
+2	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU
+3	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s
+4	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM
+5	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI
+6	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$zj2MJpUOKe91OHgoVHI0iTt3XFX5J-YN5OAhDtg8gH0
+7	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$eM1qCxQ1QNpw0V2CjkahPieJKRQpUnXPAFoRURO5QpE
+8	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$7G9krOpnwJ2uzMlxnOcu9sofcxYGnojbUz-4G4j88bc
+9	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$aoUdJT4hNe-cVVJqz7RvApYjNI3UQ9BM4mRWFkUd8Tc
+10	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI
+11	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU
+12	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo
+13	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q
+14	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI
+15	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$TFuoe7pSUuj0IksrZ2OoUagOj89vGR5s-FnKk-sMyrw
+16	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	$23k_uNNlE6qgiwKigBJ934pamlJEZDWfc0dBANm8Z_o
+17	!oCjqEhptFJrXucktAZ:fixture.local	$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg
+18	!oCjqEhptFJrXucktAZ:fixture.local	$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg
+19	!oCjqEhptFJrXucktAZ:fixture.local	$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M
+20	!oCjqEhptFJrXucktAZ:fixture.local	$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE
+21	!oCjqEhptFJrXucktAZ:fixture.local	$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ
+22	!oCjqEhptFJrXucktAZ:fixture.local	$BMZKBFtuRpqtsbCNg8Cc_GO2z78g1kBfUl7OjGU8xUc
+23	!oCjqEhptFJrXucktAZ:fixture.local	$mJDq6hzhdBkQre25kJgHNh8iUpDK4JuQNizrP20r2wI
+24	!oCjqEhptFJrXucktAZ:fixture.local	$AxxkSTBW7pO2qTUiE-DZgPn2kQktC94Hr08VorFW_H4
+25	!oCjqEhptFJrXucktAZ:fixture.local	$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc
+26	!oCjqEhptFJrXucktAZ:fixture.local	$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w
+27	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw
+28	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw
+29	!oCjqEhptFJrXucktAZ:fixture.local	$KO4cqqTAA98EuKk8ubAHlcOKGrM0hg27oRKRGZbxS_w
+30	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss
+31	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw
+32	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$zXzQ0NWCM925-Q2Db44QDKPnu9MB5_d41Kt80BvX5lE
+33	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$hWCh5uxEgcPux0A_o7jrrCqnRIFougJV7PLL9_QFrBw
+34	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU
+35	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$eodcHHrqy-6db0o4h_jeEbSaozOfV9xLJtIkj0hViHs
+36	!oCjqEhptFJrXucktAZ:fixture.local	$d72H9G2m7DXJMz2jAcOUG1Pdcw5qG45b3o5EY4WKdXY
+37	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$KSLVxzx4FZY4ELMdFmspGFF4QLUVCfrHX2n0B0pDaa8
+38	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4
+39	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE
+\.
+
+
+--
+-- Data for Name: state_groups_state; Type: TABLE DATA; Schema: synapse; Owner: -
+--
+
+COPY synapse.state_groups_state (state_group, room_id, type, state_key, event_id) FROM stdin;
+2	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.create		$S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU
+3	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@alice:fixture.local	$uAW9ezgSjVjt8ATYnx9DgJKJhBN-kk8OwRzFzsrec5s
+4	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.power_levels		$ZXoJ8-NFqKEn8ixthU5H42sFTvixuCgVllOSnrXLAQM
+5	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.join_rules		$vUKDv0j4DyohNAd-iUHps7JuUVV9L-CuEELy1jpcXSI
+6	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.history_visibility		$zj2MJpUOKe91OHgoVHI0iTt3XFX5J-YN5OAhDtg8gH0
+7	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.guest_access		$eM1qCxQ1QNpw0V2CjkahPieJKRQpUnXPAFoRURO5QpE
+8	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.name		$7G9krOpnwJ2uzMlxnOcu9sofcxYGnojbUz-4G4j88bc
+9	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.topic		$aoUdJT4hNe-cVVJqz7RvApYjNI3UQ9BM4mRWFkUd8Tc
+10	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@bob:fixture.local	$N8wT1KNYflME7Ag4f_yHcApf8Q-7DlHGhx2eKwhHJGI
+11	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@carol:fixture.local	$lK4yHU6CTwlFf76voKuAw6dCY8L4huSszr3R_pf5YRU
+12	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@bob:fixture.local	$zApj_kxSbmqUL36BpZY4qS6WVr8VdgpZQn5VTvmcVZo
+13	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@carol:fixture.local	$AtZrR-I-21hXEhU9cBR2YThXYI-MQT6EEwRvgz8hx1Q
+14	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.power_levels		$xyw4cXb37b5tBpikFa7jVHlc03twz9cfnxkdrx8eoJI
+15	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.topic		$TFuoe7pSUuj0IksrZ2OoUagOj89vGR5s-FnKk-sMyrw
+16	!S3VxTe1IznAHkv6XCRqcgliUdgm3Il76ZMqqi2EyRlU	m.room.member	@dave:fixture.local	$23k_uNNlE6qgiwKigBJ934pamlJEZDWfc0dBANm8Z_o
+18	!oCjqEhptFJrXucktAZ:fixture.local	m.room.create		$E0b47xfTYqzMVO-09hXQbzjnP4Dz3MN6Do0mJ5IsEdg
+19	!oCjqEhptFJrXucktAZ:fixture.local	m.room.member	@alice:fixture.local	$pYOkbJuF66fFED18tOS9S3XEzjsAjoKPZxZkYfnlP8M
+20	!oCjqEhptFJrXucktAZ:fixture.local	m.room.power_levels		$r-hmC1RTS18E_8KILEwyQQ0VzwsEJ4VYepzu5NUlRQE
+21	!oCjqEhptFJrXucktAZ:fixture.local	m.room.join_rules		$nIcsJ6Zk4QXFFIBKNU3ekkDaViKHl3Dl4HT_RjAyuHQ
+22	!oCjqEhptFJrXucktAZ:fixture.local	m.room.history_visibility		$BMZKBFtuRpqtsbCNg8Cc_GO2z78g1kBfUl7OjGU8xUc
+23	!oCjqEhptFJrXucktAZ:fixture.local	m.room.guest_access		$mJDq6hzhdBkQre25kJgHNh8iUpDK4JuQNizrP20r2wI
+24	!oCjqEhptFJrXucktAZ:fixture.local	m.room.name		$AxxkSTBW7pO2qTUiE-DZgPn2kQktC94Hr08VorFW_H4
+25	!oCjqEhptFJrXucktAZ:fixture.local	m.room.member	@bob:fixture.local	$KJDWVCU5dt2dD2I8sxTsRfsiHnIqXi4GV2564QoIVzc
+26	!oCjqEhptFJrXucktAZ:fixture.local	m.room.member	@bob:fixture.local	$wJB6bNtjYiehc-GoLEZpCSInOeZ-ZyCdPwnUNLPtq-w
+28	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.create		$ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw
+29	!oCjqEhptFJrXucktAZ:fixture.local	m.room.tombstone		$KO4cqqTAA98EuKk8ubAHlcOKGrM0hg27oRKRGZbxS_w
+30	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.member	@alice:fixture.local	$OJhS9dyNxE-BKwmLiVJMNAom3gMBmcWIMl_XudGz8ss
+31	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.power_levels		$9ptxwmcj-AOTMvoZtD1QlXOghjazKcX4ZlYtqPQpXxw
+32	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.guest_access		$zXzQ0NWCM925-Q2Db44QDKPnu9MB5_d41Kt80BvX5lE
+33	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.history_visibility		$hWCh5uxEgcPux0A_o7jrrCqnRIFougJV7PLL9_QFrBw
+34	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.join_rules		$NMelxC3T_Bzp9XDk6Q3aK0y0y6io6Ircitu21IX5khU
+35	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.name		$eodcHHrqy-6db0o4h_jeEbSaozOfV9xLJtIkj0hViHs
+36	!oCjqEhptFJrXucktAZ:fixture.local	m.room.power_levels		$d72H9G2m7DXJMz2jAcOUG1Pdcw5qG45b3o5EY4WKdXY
+37	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.power_levels		$KSLVxzx4FZY4ELMdFmspGFF4QLUVCfrHX2n0B0pDaa8
+38	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.member	@bob:fixture.local	$VJLwRloxIYwQ-xPUoFMg-2AximNPEc5aTs2NsrN4NI4
+39	!ld68qtMY3chkfFBqpZb8uXHQsrc-fY_wWWUXE-ceRZw	m.room.member	@bob:fixture.local	$DOHxp3B-7hWqsHXVqsbXUUpbSzulJpVHJRvUFO8BTAE
 \.
 
 
@@ -837,10 +1092,10 @@ COPY synapse.user_filters (user_id, filter_id, filter_json, full_user_id) FROM s
 --
 
 COPY synapse.users (name, password_hash, creation_ts, admin, upgrade_ts, is_guest, appservice_id, consent_version, consent_server_notice_sent, user_type, deactivated, shadow_banned, consent_ts, approved, locked, suspended) FROM stdin;
-@alice:fixture.local	$2b$12$AZhaUo0tptGNF7SOHe1kUehfXX5ZgocTvVG.a4LHZwGvcH7HLyuqG	1795207459	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
-@bob:fixture.local	$2b$12$38G7KYSatDaZ1lPCcgml9O8zXKjtIw2Retfe6W58KjE6Pa/aWkTnK	1795207460	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
-@carol:fixture.local	$2b$12$nCHpjxs/c1xIU//r5mYEGuCZYgmxMQe8WRCUJ.PejdV4ICA0va.Jq	1795207460	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
-@dave:fixture.local	$2b$12$NVelHI6eNxPM/gVNX.w11OTCuGc1NlMkpzt9gNyMK6F3HhLFB3Hb6	1795207461	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
+@alice:fixture.local	$2b$12$tGx0jaIn2PznbcrbvJPT7.T.aEnV1vt6HXgwuQ1TL1QODLXMff/gO	1796402979	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
+@bob:fixture.local	$2b$12$8mVHNh.TMUt0IlXsL75jM.1kgq89vK6S2gl7S9AfMVWlDSiontwFW	1796402979	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
+@carol:fixture.local	$2b$12$mlBOiebtKDuhxX7PhrFkDuz3oQUHY3WMwT4xQUFJ8qcQiBwOGjY4i	1796402980	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
+@dave:fixture.local	$2b$12$LFYstLFnW6WqiXO88GCxVOioRi2ILikWyhMRfrnI6q0mj9DB.qzSq	1796402981	0	\N	0	\N	\N	\N	\N	0	f	\N	t	f	f
 \.
 
 
@@ -922,6 +1177,14 @@ ALTER TABLE ONLY synapse.e2e_one_time_keys_json
 
 ALTER TABLE ONLY synapse.event_json
     ADD CONSTRAINT event_json_event_id_key UNIQUE (event_id);
+
+
+--
+-- Name: event_to_state_groups event_to_state_groups_event_id_key; Type: CONSTRAINT; Schema: synapse; Owner: -
+--
+
+ALTER TABLE ONLY synapse.event_to_state_groups
+    ADD CONSTRAINT event_to_state_groups_event_id_key UNIQUE (event_id);
 
 
 --
@@ -1013,6 +1276,14 @@ ALTER TABLE ONLY synapse.pushers
 
 
 --
+-- Name: receipts_linearized receipts_linearized_uniqueness_thread; Type: CONSTRAINT; Schema: synapse; Owner: -
+--
+
+ALTER TABLE ONLY synapse.receipts_linearized
+    ADD CONSTRAINT receipts_linearized_uniqueness_thread UNIQUE (room_id, receipt_type, user_id, thread_id);
+
+
+--
 -- Name: redactions redactions_event_id_key; Type: CONSTRAINT; Schema: synapse; Owner: -
 --
 
@@ -1082,6 +1353,14 @@ ALTER TABLE ONLY synapse.room_tags
 
 ALTER TABLE ONLY synapse.rooms
     ADD CONSTRAINT rooms_pkey PRIMARY KEY (room_id);
+
+
+--
+-- Name: state_groups state_groups_pkey; Type: CONSTRAINT; Schema: synapse; Owner: -
+--
+
+ALTER TABLE ONLY synapse.state_groups
+    ADD CONSTRAINT state_groups_pkey PRIMARY KEY (id);
 
 
 --
@@ -1170,10 +1449,10 @@ CREATE INDEX event_contains_url_index ON synapse.events USING btree (room_id, to
 
 
 --
--- Name: events_jump_to_date_idx; Type: INDEX; Schema: synapse; Owner: -
+-- Name: event_to_state_groups_sg_index; Type: INDEX; Schema: synapse; Owner: -
 --
 
-CREATE INDEX events_jump_to_date_idx ON synapse.events USING btree (room_id, origin_server_ts) WHERE (NOT outlier);
+CREATE INDEX event_to_state_groups_sg_index ON synapse.event_to_state_groups USING btree (state_group);
 
 
 --
@@ -1233,6 +1512,34 @@ CREATE INDEX push_rules_user_name ON synapse.push_rules USING btree (user_name);
 
 
 --
+-- Name: receipts_linearized_id; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE INDEX receipts_linearized_id ON synapse.receipts_linearized USING btree (stream_id);
+
+
+--
+-- Name: receipts_linearized_room_stream; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE INDEX receipts_linearized_room_stream ON synapse.receipts_linearized USING btree (room_id, stream_id);
+
+
+--
+-- Name: receipts_linearized_unique_index; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE UNIQUE INDEX receipts_linearized_unique_index ON synapse.receipts_linearized USING btree (room_id, receipt_type, user_id) WHERE (thread_id IS NULL);
+
+
+--
+-- Name: receipts_linearized_user; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE INDEX receipts_linearized_user ON synapse.receipts_linearized USING btree (user_id);
+
+
+--
 -- Name: redactions_have_censored_ts; Type: INDEX; Schema: synapse; Owner: -
 --
 
@@ -1268,13 +1575,6 @@ CREATE INDEX room_aliases_id ON synapse.room_aliases USING btree (room_id);
 
 
 --
--- Name: room_membership_user_room_idx; Type: INDEX; Schema: synapse; Owner: -
---
-
-CREATE INDEX room_membership_user_room_idx ON synapse.room_memberships USING btree (user_id, room_id);
-
-
---
 -- Name: room_memberships_room_id; Type: INDEX; Schema: synapse; Owner: -
 --
 
@@ -1293,6 +1593,34 @@ CREATE INDEX room_memberships_user_id ON synapse.room_memberships USING btree (u
 --
 
 CREATE INDEX room_memberships_user_room_forgotten ON synapse.room_memberships USING btree (user_id, room_id) WHERE (forgotten = 1);
+
+
+--
+-- Name: state_group_edges_prev_idx; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE INDEX state_group_edges_prev_idx ON synapse.state_group_edges USING btree (prev_state_group);
+
+
+--
+-- Name: state_group_edges_unique_idx; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE UNIQUE INDEX state_group_edges_unique_idx ON synapse.state_group_edges USING btree (state_group, prev_state_group);
+
+
+--
+-- Name: state_groups_room_id_idx; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE INDEX state_groups_room_id_idx ON synapse.state_groups USING btree (room_id);
+
+
+--
+-- Name: state_groups_state_type_idx; Type: INDEX; Schema: synapse; Owner: -
+--
+
+CREATE INDEX state_groups_state_type_idx ON synapse.state_groups_state USING btree (state_group, type, state_key);
 
 
 --

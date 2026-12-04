@@ -5,6 +5,27 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.7 - 2026-12-04
+
+Patch release on the Synapse 1.165 baseline: fixes the state group migration of v1.165.6.
+
+- `syngo-import` failed on every dump from a real Synapse (and on `syngo-export` dumps) with
+  "дамп неполный: в манифесте N групп состояния, в дампе 0". It skipped `kind=state_group`
+  lines as unknown, so the manifest did not match. It now passes them to the event import.
+- Events lost their state group link when the last partial batch of groups had not been
+  written yet when the `kind=state` lines started. This affected `syngo-import-events` and
+  `syngo-import`, and hit the newest events of the dump. Groups are now always written before
+  the events that refer to them. `syngo-verify-migration` reported this as a mismatch of
+  event links.
+- The migration fixtures (`synapse-1.165-users.sql`, `synapse-1.165-v12.sql`) are regenerated
+  from Synapse 1.165 with the state group tables. The `syngo-import` tests now cover state
+  groups on real Synapse data, including the full verification.
+
+If you migrated with v1.165.6, `syngo-import` stopped with an error and imported nothing. A
+database imported with `syngo-import-events` v1.165.6 may lack links for the newest events.
+`syngo-verify-migration` shows this as `state groups ... event links` mismatch. Re-run the
+migration on a fresh database with v1.165.7.
+
 ## v1.165.6 - 2026-12-02
 
 Patch release on the Synapse 1.165 baseline: migration of Synapse state groups.

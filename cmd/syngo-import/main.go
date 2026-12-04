@@ -410,6 +410,8 @@ func countRecord(counts *counters, record *dumpRecord, serverName string) {
 		counts.Aliases++
 	case "event":
 		counts.Events++
+	case "state_group":
+		// Строки групп состояния - часть истории событий, не пропуск.
 	case "membership":
 		counts.Memberships++
 	case "media":
@@ -645,7 +647,9 @@ func (im *importer) collectStats(path string, limit int) error {
 // importRecord пишет одну запись. Возвращает только ошибку, после которой
 // продолжать нельзя; ошибки строки уходят в отчет.
 func (im *importer) importRecord(ctx context.Context, record *dumpRecord, raw []byte) error {
-	if record.Kind == "event" || record.Kind == "state" || record.Kind == "manifest" {
+	// Группы состояния (kind=state_group, с v1.165.6 - до событий) тоже уходят в
+	// импорт событий: без них манифест не сходится, а события остаются без групп.
+	if record.Kind == "event" || record.Kind == "state" || record.Kind == "manifest" || record.Kind == "state_group" {
 		im.eventsSeen = true
 
 		return im.events.Line(ctx, int64(record.line), raw)
