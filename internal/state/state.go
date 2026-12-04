@@ -28,10 +28,10 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strconv"
 	"time"
 
 	"github.com/aisa-it/syngo/internal/federation/auth"
+	"github.com/aisa-it/syngo/internal/powerlevel"
 )
 
 // Event - событие, участвующее в разрешении (state-событие или его auth-предок).
@@ -799,23 +799,9 @@ func (res *resolution) senderPowerLevel(ev Event) int {
 // levelValue - целое из значения power level (число или строка с числом, как
 // int() в Synapse); иначе 0.
 func levelValue(raw json.RawMessage) int {
-	if len(raw) == 0 {
-		return 0
-	}
+	level, _ := powerlevel.Parse(raw)
 
-	var number float64
-	if err := json.Unmarshal(raw, &number); err == nil {
-		return int(number)
-	}
-
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
-		if n, err := strconv.Atoi(text); err == nil {
-			return n
-		}
-	}
-
-	return 0
+	return int(level)
 }
 
 // creatorOf - создатель комнаты: creator из content m.room.create (до v11), иначе

@@ -233,8 +233,8 @@ func TestRoomValidation(t *testing.T) {
 		code   string
 	}{
 		{
-			name: "версия комнаты v9", method: http.MethodPost, path: "/_matrix/client/v3/createRoom",
-			body: `{"room_version":"9"}`, status: 400, code: ErrCodeUnsupportedRoomVersion,
+			name: "версия комнаты v8", method: http.MethodPost, path: "/_matrix/client/v3/createRoom",
+			body: `{"room_version":"8"}`, status: 400, code: ErrCodeUnsupportedRoomVersion,
 		},
 		{
 			name: "битый JSON createRoom", method: http.MethodPost, path: "/_matrix/client/v3/createRoom",

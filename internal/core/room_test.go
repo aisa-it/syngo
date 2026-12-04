@@ -99,9 +99,9 @@ func TestCreateRoomInvalidVersion(t *testing.T) {
 	svc, _ := newRoomService(t)
 
 	if _, err := svc.CreateRoom(context.Background(), core.CreateRoomRequest{
-		Creator: alice, RoomVersion: 9,
+		Creator: alice, RoomVersion: 8,
 	}); !errors.Is(err, core.ErrInvalidRoomVersion) {
-		t.Fatalf("CreateRoom(v9) = %v, ожидали ErrInvalidRoomVersion", err)
+		t.Fatalf("CreateRoom(v8) = %v, ожидали ErrInvalidRoomVersion", err)
 	}
 }
 

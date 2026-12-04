@@ -12,7 +12,7 @@ func TestThirdPartyInviteAndRedactionLevels(t *testing.T) {
 	invite25, redact50 := 25, 50
 
 	state := State{
-		Create:  &Event{Type: "m.room.create", Sender: "@admin:test", Content: []byte(`{"creator":"@admin:test","m.federate":true}`)},
+		Create:  &Event{Type: "m.room.create", Sender: "@admin:test", Content: []byte(`{"creator":"@admin:test","m.federate":true,"room_version":"10"}`)},
 		Members: map[string]string{"@low:test": "join", "@admin:test": "join"},
 		PowerLevels: &powerLevels{
 			Users:  map[string]int{"@admin:test": 100},

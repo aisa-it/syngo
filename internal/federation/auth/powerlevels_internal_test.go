@@ -11,7 +11,7 @@ func TestPowerLevelsContentRules(t *testing.T) {
 	fifty := 50
 
 	state := State{
-		Create:      &Event{Type: "m.room.create", Sender: "@mod:test", Content: []byte(`{"creator":"@mod:test","m.federate":true}`)},
+		Create:      &Event{Type: "m.room.create", Sender: "@mod:test", Content: []byte(`{"creator":"@mod:test","m.federate":true,"room_version":"10"}`)},
 		Members:     map[string]string{"@mod:test": "join", "@other:test": "join"},
 		PowerLevels: &powerLevels{Users: map[string]int{"@mod:test": 50, "@other:test": 100}, Ban: &fifty},
 	}
@@ -60,7 +60,7 @@ func TestPowerLevelsDemoteUsersDefault(t *testing.T) {
 	hundred := 100
 
 	state := State{
-		Create:  &Event{Type: "m.room.create", Sender: "@alice:test", Content: []byte(`{"creator":"@alice:test"}`)},
+		Create:  &Event{Type: "m.room.create", Sender: "@alice:test", Content: []byte(`{"creator":"@alice:test","room_version":"10"}`)},
 		Members: map[string]string{"@alice:test": "join", "@bob:test": "join"},
 		PowerLevels: &powerLevels{
 			Users: map[string]int{"@alice:test": 100, "@bob:test": 100}, UsersDefault: &hundred,

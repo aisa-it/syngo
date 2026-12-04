@@ -47,7 +47,9 @@ ADR-0006 §3. Строка `kind=event` от `syngo-synapse-export` несет �
 Фикстура живого Synapse для тестов миграции пользователей - `fixture/gen.sh` (поднимает Synapse
 в Docker, наполняет через API, снимает pg_dump в `cmd/syngo-import/testdata`). `SCENARIO=v12
 fixture/gen.sh` - комнаты версии 12 (room_id без домена, дополнительный создатель, замена комнаты
-v11 на v12) в `synapse-1.165-v12.sql` для `TestImportSynapseRoomsV12`.
+v11 на v12) в `synapse-1.165-v12.sql` для `TestImportSynapseRoomsV12`. `SCENARIO=v9 fixture/gen.sh` -
+комната версии 9 (уровни, членство, redaction, алиас) в `synapse-1.165-v9.sql` для
+`TestImportSynapseRoomV9`.
 
 Строка `kind=media` несет `quarantined_by` (карантин переносится и соблюдается),
 `url_cache` (превью ссылок - `syngo-import-media` их пропускает со статусом `url_cache`) и `sha256`

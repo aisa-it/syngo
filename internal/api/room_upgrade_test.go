@@ -338,7 +338,7 @@ func TestRoomUpgradeVersionValidation(t *testing.T) {
 	for _, tc := range []struct{ body, errcode string }{
 		{`{}`, ErrCodeMissingParam},
 		{`{"new_version":"13"}`, ErrCodeUnsupportedRoomVersion},
-		{`{"new_version":"9"}`, ErrCodeUnsupportedRoomVersion},
+		{`{"new_version":"8"}`, ErrCodeUnsupportedRoomVersion},
 		{`{"new_version":"abc"}`, ErrCodeUnsupportedRoomVersion},
 	} {
 		code, _, body := doUpgrade(t, server, alice.AccessToken, roomID, tc.body)

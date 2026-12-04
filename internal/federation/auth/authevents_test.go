@@ -12,7 +12,7 @@ import (
 func TestValidateAuthEvents(t *testing.T) {
 	t.Parallel()
 
-	create := ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local"}`, nil)
+	create := ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local","room_version":"10"}`, nil)
 	create.EventID = "$create"
 
 	pl := ev("m.room.power_levels", "@alice:test.local", ptr(""), `{"users":{"@alice:test.local":100}}`, nil)

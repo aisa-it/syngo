@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 
 	"github.com/aisa-it/syngo/internal/core"
 )
@@ -80,6 +81,14 @@ func (st hierarchyRoomState) event(eventType, stateKey string) (core.Event, bool
 	}
 
 	return core.Event{}, false
+}
+
+// knockRestricted - join_rule knock_restricted действует: комната v10+ (в v9 и
+// раньше это неизвестное правило, knock_restricted_join_rule в Synapse).
+func (st hierarchyRoomState) knockRestricted() bool {
+	version, err := strconv.Atoi(st.field("m.room.create", "room_version"))
+
+	return err != nil || version >= 10
 }
 
 // field - строковое поле content события состояния (type, "").
@@ -164,7 +173,7 @@ func (st hierarchyRoomState) allowedRoomIDs() []string {
 		return nil
 	}
 
-	if content.JoinRule != "restricted" && content.JoinRule != "knock_restricted" {
+	if content.JoinRule != "restricted" && (content.JoinRule != "knock_restricted" || !st.knockRestricted()) {
 		return nil
 	}
 
@@ -370,8 +379,12 @@ func (w *hierarchyWalker) localAccessible(ctx context.Context, st hierarchyRoomS
 	}
 
 	switch st.field("m.room.join_rules", "join_rule") {
-	case "public", "knock", "knock_restricted":
+	case "public", "knock":
 		return true, nil
+	case "knock_restricted":
+		if st.knockRestricted() {
+			return true, nil
+		}
 	}
 
 	if st.field("m.room.history_visibility", "history_visibility") == "world_readable" {

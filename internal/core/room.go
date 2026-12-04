@@ -16,6 +16,7 @@ import (
 
 	"github.com/aisa-it/syngo/internal/federation/auth"
 	"github.com/aisa-it/syngo/internal/federation/signing"
+	"github.com/aisa-it/syngo/internal/powerlevel"
 )
 
 // Ошибки комнат и событий; транспорт отображает их в M_FORBIDDEN/M_NOT_FOUND/M_BAD_JSON.
@@ -50,7 +51,45 @@ func validateEvent(eventType string, content []byte) error {
 		return fmt.Errorf("core: content must be a JSON object: %w", ErrBadJSON)
 	}
 
+	if eventType == "m.room.power_levels" {
+		if err := validateLocalPowerLevels(obj); err != nil {
+			return err
+		}
+	}
+
 	return validateCanonical(content)
+}
+
+// validateLocalPowerLevels - схема power_levels для событий наших клиентов
+// (POWER_LEVELS_SCHEMA в EventValidator.validate_new Synapse): уровни - целые
+// числа в любой версии комнаты. Строки с числом, которые правила авторизации v9
+// и раньше допускают, приходят только по федерации и с историей.
+func validateLocalPowerLevels(content map[string]json.RawMessage) error {
+	for _, key := range []string{"ban", "events_default", "invite", "kick", "redact", "state_default", "users_default"} {
+		if value, ok := content[key]; ok && !powerlevel.IsInteger(value) {
+			return fmt.Errorf("core: power_levels.%s must be an integer: %w", key, ErrBadJSON)
+		}
+	}
+
+	for _, key := range []string{"events", "notifications", "users"} {
+		value, ok := content[key]
+		if !ok {
+			continue
+		}
+
+		var levels map[string]json.RawMessage
+		if err := json.Unmarshal(value, &levels); err != nil || levels == nil {
+			return fmt.Errorf("core: power_levels.%s must be an object of integers: %w", key, ErrBadJSON)
+		}
+
+		for name, level := range levels {
+			if !powerlevel.IsInteger(level) {
+				return fmt.Errorf("core: power_levels.%s.%s must be an integer: %w", key, name, ErrBadJSON)
+			}
+		}
+	}
+
+	return nil
 }
 
 // validateCanonical отклоняет content, который нельзя записать каноническим JSON:
@@ -79,16 +118,21 @@ func checkEventSize(event Event) error {
 	return nil
 }
 
-// Поддерживаемые версии комнат: v10 по умолчанию, v11 и v12 (комнаты v12
-// переезжают из Synapse 1.165, где это версия по умолчанию).
+// Поддерживаемые версии комнат: v10 по умолчанию, v9 (комнаты, перенесенные из
+// Synapse), v11 и v12 (комнаты v12 переезжают из Synapse 1.165, где это версия
+// по умолчанию).
 const (
+	// MinRoomVersion - младшая версия с полной поддержкой: создание, события,
+	// состояние, членство и федерация. v9 отличается от v10 правилами авторизации:
+	// уровни power_levels могут быть строками с числом, нет knock_restricted.
+	MinRoomVersion     = 9
 	DefaultRoomVersion = 10
 	MaxRoomVersion     = 12
 	// HashRoomIDVersion - первая версия, где room_id - хеш m.room.create без домена,
 	// создатели из create с бесконечным уровнем, create вне auth_events (MSC4289,
 	// MSC4291).
 	HashRoomIDVersion = 12
-	// FederationMaxRoomVersion - старшая версия для федерации: v12 по федерации в обе
+	// FederationMaxRoomVersion - старшая версия для федерации (младшая - MinRoomVersion): v12 по федерации в обе
 	// стороны - create без room_id, create вне auth_events, state resolution v2.1
 	// (до него - 11).
 	FederationMaxRoomVersion = 12
@@ -301,7 +345,7 @@ func (s *RoomService) CreateRoom(ctx context.Context, req CreateRoomRequest) (st
 		version = DefaultRoomVersion
 	}
 
-	if version < DefaultRoomVersion || version > MaxRoomVersion {
+	if version < MinRoomVersion || version > MaxRoomVersion {
 		return "", ErrInvalidRoomVersion
 	}
 
@@ -366,6 +410,17 @@ func (s *RoomService) CreateRoom(ctx context.Context, req CreateRoomRequest) (st
 		// от клиента: дробное число в них не дало бы посчитать event_id.
 		if err := validateCanonical(raw); err != nil {
 			return err
+		}
+
+		if eventType == "m.room.power_levels" {
+			var obj map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &obj); err != nil {
+				return fmt.Errorf("core: power_levels must be a JSON object: %w", ErrBadJSON)
+			}
+
+			if err := validateLocalPowerLevels(obj); err != nil {
+				return err
+			}
 		}
 
 		ev := s.newEvent(ctx, roomID, req.Creator, eventType, &stateKey, raw, events, now, version)
@@ -1135,7 +1190,7 @@ func MarshalPDU(object any) (json.RawMessage, error) {
 // или версия не распознана): от неё зависят правила redaction и reference hash.
 func (s *RoomService) roomVersion(ctx context.Context, roomID string) int {
 	room, err := s.store.RoomByID(ctx, roomID)
-	if err != nil || room.RoomVersion < DefaultRoomVersion {
+	if err != nil || room.RoomVersion < MinRoomVersion {
 		return DefaultRoomVersion
 	}
 

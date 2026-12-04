@@ -74,7 +74,7 @@ func (s *Server) parseIncomingMembership(
 		}
 	}
 
-	if version < core.DefaultRoomVersion || version > core.FederationMaxRoomVersion {
+	if version < core.MinRoomVersion || version > core.FederationMaxRoomVersion {
 		return incomingMembership{}, &membershipError{
 			status: http.StatusBadRequest, errcode: ErrCodeUnsupportedRoomVersion, message: "Unsupported room version",
 		}
@@ -326,9 +326,12 @@ func restrictedAllowRooms(content json.RawMessage) []string {
 	return rooms
 }
 
-// isRestrictedJoinRule - join_rule restricted или knock_restricted.
-func isRestrictedJoinRule(rule string) bool {
-	return rule == "restricted" || rule == "knock_restricted"
+// isRestrictedJoinRule - вход по allow-списку: join_rule restricted или
+// knock_restricted (он появился в v10; в v9 это неизвестное правило), как
+// has_restricted_join_rules в Synapse.
+func isRestrictedJoinRule(state auth.State) bool {
+	return state.JoinRules == "restricted" ||
+		(state.JoinRules == "knock_restricted" && auth.KnockRestrictedJoinRule(state))
 }
 
 // errNoAllowedMembership / errNoAuthoriser - отказ restricted join: пользователь
@@ -434,7 +437,7 @@ func (s *Server) localRestrictedJoinAuthoriser(ctx context.Context, roomID, user
 		return "", restrictedJoinError(err)
 	}
 
-	if !isRestrictedJoinRule(state.JoinRules) {
+	if !isRestrictedJoinRule(state) {
 		return "", nil
 	}
 

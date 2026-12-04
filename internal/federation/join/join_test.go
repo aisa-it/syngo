@@ -466,13 +466,13 @@ func TestJoinRemoteUsesRoomVersion(t *testing.T) {
 	}
 }
 
-// TestJoinRemoteRejectsUnsupportedRoomVersion — v9/v13 и версия не числом
+// TestJoinRemoteRejectsUnsupportedRoomVersion — v8/v13 и версия не числом
 // отвергаются до подписи и send_join; make_join объявляет только 10..12
 // (v12; раньше ver=12 и проверка после send_join).
 func TestJoinRemoteRejectsUnsupportedRoomVersion(t *testing.T) {
 	t.Parallel()
 
-	for _, version := range []string{"9", "13", "011"} {
+	for _, version := range []string{"8", "13", "011"} {
 		remote, server := newRemoteServer(t)
 		remote.roomVersion = version
 
@@ -492,7 +492,7 @@ func TestJoinRemoteRejectsUnsupportedRoomVersion(t *testing.T) {
 		makeJoin := remote.requests[0]
 		remote.mu.Unlock()
 
-		if !strings.HasSuffix(makeJoin, "?ver=10&ver=11&ver=12") {
+		if !strings.HasSuffix(makeJoin, "?ver=9&ver=10&ver=11&ver=12") {
 			t.Fatalf("make_join объявляет версии: %s", makeJoin)
 		}
 	}

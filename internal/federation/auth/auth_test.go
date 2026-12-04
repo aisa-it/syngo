@@ -22,7 +22,7 @@ func baseState(t *testing.T) auth.State {
 	t.Helper()
 
 	state, err := auth.BuildState([]auth.Event{
-		ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local"}`, nil),
+		ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local","room_version":"10"}`, nil),
 		ev("m.room.power_levels", "@alice:test.local", ptr(""), `{"users":{"@alice:test.local":100},"state_default":50}`, nil),
 		ev("m.room.member", "@alice:test.local", ptr("@alice:test.local"), `{"membership":"join"}`, nil),
 		ev("m.room.member", "@alice:test.local", ptr("@bob:remote.test"), `{"membership":"invite"}`, nil),
@@ -114,7 +114,7 @@ func TestAuthPublicJoin(t *testing.T) {
 	t.Parallel()
 
 	state, err := auth.BuildState([]auth.Event{
-		ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local"}`, nil),
+		ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local","room_version":"10"}`, nil),
 		ev("m.room.join_rules", "@alice:test.local", ptr(""), `{"join_rule":"public"}`, nil),
 		ev("m.room.power_levels", "@alice:test.local", ptr(""), `{"users":{"@alice:test.local":100}}`, nil),
 	})

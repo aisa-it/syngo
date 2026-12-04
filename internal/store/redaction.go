@@ -14,6 +14,7 @@ import (
 	"github.com/aisa-it/syngo/internal/core"
 	"github.com/aisa-it/syngo/internal/federation/auth"
 	"github.com/aisa-it/syngo/internal/federation/signing"
+	"github.com/aisa-it/syngo/internal/powerlevel"
 )
 
 // redactionType - тип события удаления.
@@ -316,17 +317,11 @@ func isV12Creator(ctx context.Context, tx pgx.Tx, roomID, sender string) (bool, 
 
 // powerNumber - уровень из power_levels: число или строка с числом (старые комнаты).
 func powerNumber(raw json.RawMessage, fallback int64) int64 {
-	text := strings.Trim(strings.TrimSpace(string(raw)), `"`)
-	if text == "" {
-		return fallback
+	if level, ok := powerlevel.Parse(raw); ok {
+		return level
 	}
 
-	n, err := strconv.ParseInt(text, 10, 64)
-	if err != nil {
-		return fallback
-	}
-
-	return n
+	return fallback
 }
 
 // serverOf - имя сервера из @user:server (все после первого двоеточия).

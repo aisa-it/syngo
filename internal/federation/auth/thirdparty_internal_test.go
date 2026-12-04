@@ -54,7 +54,7 @@ func TestThirdPartyInvite(t *testing.T) {
 
 	stateFor := func(token, publicKey string) State {
 		return State{
-			Create:  &Event{Type: "m.room.create", Sender: "@admin:test", Content: []byte(`{"creator":"@admin:test","m.federate":true}`)},
+			Create:  &Event{Type: "m.room.create", Sender: "@admin:test", Content: []byte(`{"creator":"@admin:test","m.federate":true,"room_version":"10"}`)},
 			Members: map[string]string{"@admin:test": "join"},
 			ThirdPartyInvites: map[string]json.RawMessage{
 				token: json.RawMessage(fmt.Sprintf(`{"public_key":%q}`, publicKey)),

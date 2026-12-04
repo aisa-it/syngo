@@ -21,7 +21,7 @@ conformance suite.
   queries per `/sync` does not grow with the number of rooms; this is enforced by tests.
 - **Federation:** server keys and X-Matrix signatures, server discovery (well-known, SRV,
   8448), send/state/backfill/missing events, remote invite/join/leave, auth rules and state
-  resolution v2 (room versions 10, 11 and 12), persistent outbound queue with retries.
+  resolution v2 (room versions 9, 10, 11 and 12), persistent outbound queue with retries.
   Interoperability with a live Synapse is verified (`docs/interop-report.md`).
 - **Migration from Synapse:** export from a Synapse PostgreSQL database
   (`tools/synapse-export/export.sql`) and import with `syngo-import`: users, rooms and full

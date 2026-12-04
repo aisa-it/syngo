@@ -274,7 +274,7 @@ func (j *Joiner) sendLarge(
 func supportedVersionsQuery() string {
 	var b strings.Builder
 
-	for version := core.DefaultRoomVersion; version <= core.FederationMaxRoomVersion; version++ {
+	for version := core.MinRoomVersion; version <= core.FederationMaxRoomVersion; version++ {
 		if b.Len() == 0 {
 			b.WriteString("?")
 		} else {
@@ -288,7 +288,7 @@ func supportedVersionsQuery() string {
 }
 
 // templateRoomVersion - версия комнаты из ответа make_join/make_leave. По спеке
-// без поля версия - "1": ее правила не реализованы, как и любые вне 10..12.
+// без поля версия - "1": ее правила не реализованы, как и любые вне 9..12.
 func templateRoomVersion(raw *string) (version string, parsed int, err error) {
 	version = "1"
 	if raw != nil {
@@ -297,7 +297,7 @@ func templateRoomVersion(raw *string) (version string, parsed int, err error) {
 
 	if !supportedRoomVersion(version) {
 		return "", 0, fmt.Errorf("%w: %q (supported: %d..%d)", ErrUnsupportedRoomVersion, version,
-			core.DefaultRoomVersion, core.FederationMaxRoomVersion)
+			core.MinRoomVersion, core.FederationMaxRoomVersion)
 	}
 
 	parsed, _ = strconv.Atoi(version)
@@ -525,7 +525,7 @@ func supportedRoomVersion(version string) bool {
 	parsed, err := strconv.Atoi(version)
 
 	return err == nil && strconv.Itoa(parsed) == version &&
-		parsed >= core.DefaultRoomVersion && parsed <= core.FederationMaxRoomVersion
+		parsed >= core.MinRoomVersion && parsed <= core.FederationMaxRoomVersion
 }
 
 // timeNowMillis — текущее время в миллисекундах (вынесено для читаемости).

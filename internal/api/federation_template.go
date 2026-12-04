@@ -132,7 +132,7 @@ func (s *Server) membershipTemplate(ctx context.Context, roomID, userID, members
 		return nil, internal()
 	}
 
-	if membership == "join" && isRestrictedJoinRule(state.JoinRules) {
+	if membership == "join" && isRestrictedJoinRule(state) {
 		switch state.Members[userID] {
 		case "join", "invite":
 		default:

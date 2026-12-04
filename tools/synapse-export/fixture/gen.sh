@@ -3,9 +3,11 @@
 #
 #   tools/synapse-export/fixture/gen.sh [out.sql]
 #   SCENARIO=v12 tools/synapse-export/fixture/gen.sh [out.sql]
+#   SCENARIO=v9 tools/synapse-export/fixture/gen.sh [out.sql]
 #
 # SCENARIO=users (по умолчанию) - данные пользователей (gen_fixture.py); SCENARIO=v12 - комнаты
-# версии 12 с room_id без домена (gen_fixture_v12.py).
+# версии 12 с room_id без домена (gen_fixture_v12.py); SCENARIO=v9 - комната версии 9 с уровнями
+# power_levels строками (gen_fixture_v9.py).
 #
 # Поднимает PostgreSQL и Synapse (образ matrixdotorg/synapse:$SYNAPSE_VERSION) на уникальных
 # именах, наполняет его через Client-Server и Admin API (gen_fixture.py), снимает pg_dump
@@ -21,6 +23,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 case "$SCENARIO" in
 users) SCRIPT=gen_fixture.py DEFAULT_OUT=synapse-1.165-users.sql ;;
 v12) SCRIPT=gen_fixture_v12.py DEFAULT_OUT=synapse-1.165-v12.sql ;;
+v9) SCRIPT=gen_fixture_v9.py DEFAULT_OUT=synapse-1.165-v9.sql ;;
 *) echo "неизвестный SCENARIO: $SCENARIO" >&2; exit 2 ;;
 esac
 OUT="${1:-$HERE/../../../cmd/syngo-import/testdata/$DEFAULT_OUT}"
@@ -76,7 +79,7 @@ rc_admin_redaction: {per_second: 1000, burst_count: 1000}
 rc_joins:
   local: {per_second: 1000, burst_count: 1000}
 YAML
-cp "$HERE/gen_fixture.py" "$HERE/gen_fixture_v12.py" "$WORK/"
+cp "$HERE/gen_fixture.py" "$HERE/gen_fixture_v12.py" "$HERE/gen_fixture_v9.py" "$WORK/"
 chmod -R a+rwX "$WORK"
 
 docker run --rm --network "$PREFIX-net" -v "$WORK:/data" --entrypoint sh \

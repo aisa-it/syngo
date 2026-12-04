@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
+
+	"github.com/aisa-it/syngo/internal/powerlevel"
 )
 
 // upgradeCopiedState - state-события (state_key ""), которые upgrade переносит в
@@ -50,7 +51,7 @@ func (s *RoomService) UpgradeRoom(
 	sender, deviceID, roomID string,
 	version int,
 ) (UpgradeResult, error) {
-	if version < DefaultRoomVersion || version > MaxRoomVersion {
+	if version < MinRoomVersion || version > MaxRoomVersion {
 		return UpgradeResult{}, ErrInvalidRoomVersion
 	}
 
@@ -467,19 +468,8 @@ func membershipOf(content []byte) string {
 // levelValue - целый уровень из JSON-значения power_levels (число или строка с
 // числом, как допускают старые версии комнат); иначе def.
 func levelValue(value any, def int) int {
-	switch v := value.(type) {
-	case float64:
-		return int(v)
-	case int:
-		return v
-	case json.Number:
-		if n, err := v.Int64(); err == nil {
-			return int(n)
-		}
-	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			return n
-		}
+	if level, ok := powerlevel.ParseAny(value); ok {
+		return int(level)
 	}
 
 	return def

@@ -2,8 +2,8 @@ package pushrules
 
 import (
 	"encoding/json"
-	"strconv"
-	"strings"
+
+	"github.com/aisa-it/syngo/internal/powerlevel"
 )
 
 // RoomInfo - срез состояния комнаты, нужный для вычисления правил одного
@@ -58,24 +58,10 @@ func (ri RoomInfo) Context(sender string) Context {
 	return ctx
 }
 
-// levelValue читает уровень: число или (в старых версиях комнат) строка с числом.
+// levelValue читает уровень: число или (в комнатах до v10) строка с числом.
 func levelValue(raw json.RawMessage, fallback int) int {
-	if len(raw) == 0 {
-		return fallback
-	}
-
-	var n json.Number
-	if json.Unmarshal(raw, &n) == nil {
-		if v, err := n.Int64(); err == nil {
-			return int(v)
-		}
-	}
-
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		if v, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
-			return v
-		}
+	if level, ok := powerlevel.Parse(raw); ok {
+		return int(level)
 	}
 
 	return fallback

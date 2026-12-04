@@ -33,7 +33,7 @@ func (s *Server) roomVersionOf(ctx context.Context, roomID string) int {
 	}
 
 	version, err := strconv.Atoi(raw)
-	if err != nil || version < core.DefaultRoomVersion {
+	if err != nil || version < core.MinRoomVersion {
 		return 0
 	}
 
