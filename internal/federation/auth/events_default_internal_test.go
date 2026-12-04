@@ -11,7 +11,7 @@ import (
 func TestCheckEnforcesEventsDefault(t *testing.T) {
 	t.Parallel()
 
-	createContent := json.RawMessage(`{"creator":"@alice:test.local"}`)
+	createContent := json.RawMessage(`{"creator":"@alice:test.local","room_version":"10"}`)
 	plContent := json.RawMessage(`{"users":{"@alice:test.local":100},"events_default":50}`)
 	emptyKey := ""
 

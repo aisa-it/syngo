@@ -413,10 +413,10 @@ func (s *Server) notifySyncUser(userID string) {
 	}
 }
 
-// parseRoomVersion переводит строку версии комнаты в число (поддерживаем v10 и v11).
+// parseRoomVersion переводит строку версии комнаты в число (поддерживаем v9-v12).
 func parseRoomVersion(raw string, out *int) error {
 	value, err := strconv.Atoi(raw)
-	if err != nil || value < core.DefaultRoomVersion || value > core.MaxRoomVersion {
+	if err != nil || value < core.MinRoomVersion || value > core.MaxRoomVersion {
 		return core.ErrInvalidRoomVersion
 	}
 

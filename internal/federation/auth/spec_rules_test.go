@@ -247,7 +247,7 @@ func TestPowerLevelsCannotTouchHigherLevels(t *testing.T) {
 func TestValidateAuthEventsDuplicateKey(t *testing.T) {
 	t.Parallel()
 
-	create := ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local"}`, nil)
+	create := ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local","room_version":"10"}`, nil)
 	create.EventID = "$create"
 
 	oldLevels := ev("m.room.power_levels", "@alice:test.local", ptr(""), `{"users":{"@bob:remote.test":100}}`, nil)
@@ -283,7 +283,7 @@ func TestValidateAuthEventsUnexpectedKey(t *testing.T) {
 		return event
 	}
 
-	create := withID(ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local"}`, nil), "$create")
+	create := withID(ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local","room_version":"10"}`, nil), "$create")
 	levels := withID(ev("m.room.power_levels", "@alice:test.local", ptr(""), `{"users":{"@alice:test.local":100}}`, nil), "$pl")
 	rules := withID(ev("m.room.join_rules", "@alice:test.local", ptr(""), `{"join_rule":"restricted"}`, nil), "$jr")
 	alice := withID(ev("m.room.member", "@alice:test.local", ptr("@alice:test.local"), `{"membership":"join"}`, nil), "$alice")

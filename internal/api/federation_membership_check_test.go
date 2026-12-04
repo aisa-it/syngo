@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/aisa-it/syngo/internal/core"
+	"github.com/aisa-it/syngo/internal/federation/auth"
 	"github.com/aisa-it/syngo/internal/federation/eventjson"
 	"github.com/aisa-it/syngo/internal/federation/signing"
 )
@@ -61,8 +62,20 @@ func TestRestrictedJoinHelpers(t *testing.T) {
 		t.Fatalf("authoriser = %q", got)
 	}
 
-	if !isRestrictedJoinRule("knock_restricted") || isRestrictedJoinRule("public") {
+	withRule := func(version, rule string) auth.State {
+		create := &auth.Event{Type: "m.room.create", Content: json.RawMessage(`{"room_version":"` + version + `"}`)}
+
+		return auth.State{Create: create, JoinRules: rule}
+	}
+
+	if !isRestrictedJoinRule(withRule("10", "knock_restricted")) || !isRestrictedJoinRule(withRule("9", "restricted")) ||
+		isRestrictedJoinRule(withRule("10", "public")) {
 		t.Fatal("isRestrictedJoinRule")
+	}
+
+	// knock_restricted появился в v10: в v9 это не вход по allow-списку.
+	if isRestrictedJoinRule(withRule("9", "knock_restricted")) {
+		t.Fatal("isRestrictedJoinRule: knock_restricted в v9")
 	}
 }
 

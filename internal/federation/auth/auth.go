@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/aisa-it/syngo/internal/federation/signing"
+	"github.com/aisa-it/syngo/internal/powerlevel"
 )
 
 // Event — минимальное представление события для проверки.
@@ -57,6 +58,103 @@ type powerLevels struct {
 	// raw - content события m.room.power_levels как есть: из него правила
 	// изменения уровней берут notifications, которых нет в полях выше.
 	raw json.RawMessage
+}
+
+// UnmarshalJSON разбирает уровни как int() в Synapse: в комнатах до v10 значения
+// бывают строками с числом ("50"). В v10+ такие power_levels не проходят
+// авторизацию (validatePowerLevelsContent), поэтому мягкий разбор состояния
+// правил v10 не ослабляет. null - как отсутствующий ключ.
+func (p *powerLevels) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	scalars := map[string]**int{
+		"users_default": &p.UsersDefault, "events_default": &p.EventsDefault, "state_default": &p.StateDefault,
+		"ban": &p.Ban, "kick": &p.Kick, "invite": &p.Invite, "redact": &p.Redact,
+	}
+
+	for key, target := range scalars {
+		value, present := raw[key]
+		if !present || isJSONNull(value) {
+			continue
+		}
+
+		level, ok := powerlevel.Parse(value)
+		if !ok {
+			return fmt.Errorf("power_levels.%s is not a power level", key)
+		}
+
+		converted := int(level)
+		*target = &converted
+	}
+
+	var err error
+
+	if p.Users, err = levelMap(raw["users"], "users"); err != nil {
+		return err
+	}
+
+	p.Events, err = levelMap(raw["events"], "events")
+
+	return err
+}
+
+// levelMap - объект users/events с уровнями (мягкий разбор, как int() в Synapse).
+func levelMap(raw json.RawMessage, section string) (map[string]int, error) {
+	if len(raw) == 0 || isJSONNull(raw) {
+		return nil, nil
+	}
+
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return nil, fmt.Errorf("power_levels.%s is not an object", section)
+	}
+
+	out := make(map[string]int, len(values))
+
+	for key, value := range values {
+		level, ok := powerlevel.Parse(value)
+		if !ok {
+			return nil, fmt.Errorf("power_levels.%s.%s is not a power level", section, key)
+		}
+
+		out[key] = int(level)
+	}
+
+	return out, nil
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return string(bytes.TrimSpace(raw)) == "null"
+}
+
+// IntegerPowerLevels - уровни в power_levels обязаны быть JSON-целыми
+// (enforce_int_power_levels в Synapse): комнаты v10 и новее. До v10 допустимы
+// строки с числом. Версию дает create из auth-состояния; без него (v12, где
+// create вне auth_events) - правила новых версий.
+func IntegerPowerLevels(state State) bool {
+	return !legacyRoomVersion(state, 10)
+}
+
+// KnockRestrictedJoinRule - действует ли join_rule knock_restricted: появился в
+// v10 (knock_restricted_join_rule в Synapse); в v9 и раньше это неизвестное
+// правило - вход только по приглашению, стучаться нельзя.
+func KnockRestrictedJoinRule(state State) bool {
+	return !legacyRoomVersion(state, 10)
+}
+
+// legacyRoomVersion - комната числовой версии младше since (по create в
+// auth-состоянии).
+func legacyRoomVersion(state State, since int) bool {
+	if state.Create == nil {
+		return false
+	}
+
+	number, err := strconv.Atoi(createVersion(state.Create.Content))
+
+	return err == nil && number < since
 }
 
 // State — авторизационное состояние комнаты, собранное по auth_events.
@@ -399,7 +497,7 @@ func Check(ev Event, state State) error {
 			return fmt.Errorf("%w: power level %d < %d for power_levels", ErrUnauthorized, senderLevel, required)
 		}
 
-		return validatePowerLevelsContent(ev, levels, senderLevel, state.PowerLevels != nil)
+		return validatePowerLevelsContent(ev, levels, senderLevel, state.PowerLevels != nil, IntegerPowerLevels(state))
 	case "m.room.third_party_invite":
 		if state.Members[ev.Sender] != "join" {
 			return fmt.Errorf("%w: sender is not joined", ErrUnauthorized)
@@ -563,7 +661,7 @@ func checkMembership(ev Event, state State, levels *powerLevels, senderLevel int
 		// restricted: вход разрешён, если join подписан авторизующим участником
 		// (join_authorised_via_users_server) с достаточным уровнем. Списки allow
 		// проверяются при сборке состояния комнаты — здесь их нет.
-		if state.JoinRules == "restricted" || state.JoinRules == "knock_restricted" {
+		if state.JoinRules == "restricted" || (state.JoinRules == "knock_restricted" && KnockRestrictedJoinRule(state)) {
 			return checkRestrictedJoin(ev, state, levels, target)
 		}
 
@@ -616,7 +714,7 @@ func checkMembership(ev Event, state State, levels *powerLevels, senderLevel int
 	case "invite":
 		return checkInvite(ev, state, levels, senderLevel, target)
 	case "knock":
-		if state.JoinRules != "knock" && state.JoinRules != "knock_restricted" {
+		if state.JoinRules != "knock" && (state.JoinRules != "knock_restricted" || !KnockRestrictedJoinRule(state)) {
 			return fmt.Errorf("%w: knock is not allowed by join rules", ErrUnauthorized)
 		}
 
@@ -854,101 +952,27 @@ func domain(id string) string {
 }
 
 // validatePowerLevelsContent проверяет правила спеки для события m.room.power_levels:
-// значения — целые числа, ключи users — валидные user_id, и никто не может выдать
+// значения - уровни (в v10+ только JSON-целые, раньше и строки с числом, как
+// int() в Synapse), ключи users - валидные user_id, и никто не может выдать
 // уровень выше своего или изменить уровень участника не ниже своего.
-func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int, hasPrevious bool) error {
-	var body struct {
-		Ban           *json.Number           `json:"ban"`
-		Kick          *json.Number           `json:"kick"`
-		Redact        *json.Number           `json:"redact"`
-		Invite        *json.Number           `json:"invite"`
-		EventsDefault *json.Number           `json:"events_default"`
-		StateDefault  *json.Number           `json:"state_default"`
-		UsersDefault  *json.Number           `json:"users_default"`
-		Users         map[string]json.Number `json:"users"`
-		Events        map[string]json.Number `json:"events"`
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(ev.Content))
-	decoder.UseNumber()
-
-	if err := decoder.Decode(&body); err != nil {
-		return fmt.Errorf("%w: power_levels content is not an object", ErrBadEvent)
-	}
-
-	// json.Number принимает и строку "50": значения уровней обязаны быть числами.
+func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int, hasPrevious, integerOnly bool) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(ev.Content, &raw); err != nil {
 		return fmt.Errorf("%w: power_levels content is not an object", ErrBadEvent)
 	}
 
-	for field, value := range raw {
-		switch field {
-		case "users", "events":
-			continue
-		case "notifications":
-			// notifications - объект уровней (room и др.), значения - целые числа
-			// (объект целиком отклонялся как «не число», Complement
-			// TestDemotingUsersViaUsersDefault).
-			var levels map[string]json.RawMessage
-			if json.Unmarshal(value, &levels) != nil {
-				return fmt.Errorf("%w: power_levels.notifications must be an object", ErrBadEvent)
-			}
-
-			for key, level := range levels {
-				var number json.Number
-				if err := json.Unmarshal(level, &number); err != nil || bytes.HasPrefix(bytes.TrimSpace(level), []byte(`"`)) {
-					return fmt.Errorf("%w: power_levels.notifications.%s must be an integer", ErrBadEvent, key)
-				}
-
-				if _, err := number.Int64(); err != nil {
-					return fmt.Errorf("%w: power_levels.notifications.%s must be an integer", ErrBadEvent, key)
-				}
-			}
-
-			continue
-		}
-
-		trimmed := bytes.TrimSpace(value)
-		if len(trimmed) > 0 && (trimmed[0] == '"' || trimmed[0] == '{' || trimmed[0] == '[') {
-			return fmt.Errorf("%w: power_levels.%s must be an integer", ErrBadEvent, field)
-		}
-	}
-
-	// Значения users и events - целые числа (спека 9.ii-iii): json.Number
-	// принимает и строку "50", а с такими power_levels комната потом не
-	// собирается (BuildState).
-	for _, section := range []string{"users", "events"} {
-		if err := requireIntegerValues(raw[section], section); err != nil {
+	if integerOnly {
+		if err := requireIntegerLevels(raw); err != nil {
 			return err
 		}
 	}
 
-	next := levelValues{
-		scalars: map[string]*int64{}, users: map[string]int64{}, events: map[string]int64{},
-		notifications: notificationLevels(raw["notifications"]),
+	next, err := parseLevelValues(raw)
+	if err != nil {
+		return err
 	}
 
-	scalars := map[string]*json.Number{
-		"ban": body.Ban, "kick": body.Kick, "redact": body.Redact, "invite": body.Invite,
-		"events_default": body.EventsDefault, "state_default": body.StateDefault,
-		"users_default": body.UsersDefault,
-	}
-
-	for field, value := range scalars {
-		if value == nil {
-			continue
-		}
-
-		number, err := value.Int64()
-		if err != nil {
-			return fmt.Errorf("%w: power_levels.%s is not an integer", ErrBadEvent, field)
-		}
-
-		next.scalars[field] = &number
-	}
-
-	for userID, value := range body.Users {
+	for userID := range next.users {
 		if !strings.HasPrefix(userID, "@") || !strings.Contains(userID, ":") {
 			return fmt.Errorf("%w: invalid user id %q in power_levels", ErrBadEvent, userID)
 		}
@@ -957,22 +981,6 @@ func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int,
 		if _, creator := current.creators[userID]; creator {
 			return fmt.Errorf("%w: room creator %s in power_levels.users", ErrUnauthorized, userID)
 		}
-
-		number, err := value.Int64()
-		if err != nil {
-			return fmt.Errorf("%w: power_levels.users level is not an integer", ErrBadEvent)
-		}
-
-		next.users[userID] = number
-	}
-
-	for eventType, value := range body.Events {
-		number, err := value.Int64()
-		if err != nil {
-			return fmt.Errorf("%w: power_levels.events level is not an integer", ErrBadEvent)
-		}
-
-		next.events[eventType] = number
 	}
 
 	// Спека 9.iv: первые power_levels комнаты ограничены только форматом.
@@ -989,6 +997,112 @@ func validatePowerLevelsContent(ev Event, current *powerLevels, senderLevel int,
 	}
 
 	return checkLevelChanges(ev.Sender, int64(senderLevel), old, next)
+}
+
+// requireIntegerLevels - правила v10 (enforce_int_power_levels): скаляры,
+// значения users, events и notifications - JSON-целые, не строки.
+func requireIntegerLevels(raw map[string]json.RawMessage) error {
+	for field, value := range raw {
+		switch field {
+		case "users", "events":
+			continue
+		case "notifications":
+			// notifications - объект уровней (room и др.), значения - целые числа
+			// (объект целиком отклонялся как «не число», Complement
+			// TestDemotingUsersViaUsersDefault).
+			var levels map[string]json.RawMessage
+			if json.Unmarshal(value, &levels) != nil {
+				return fmt.Errorf("%w: power_levels.notifications must be an object", ErrBadEvent)
+			}
+
+			for key, level := range levels {
+				if !powerlevel.IsInteger(level) {
+					return fmt.Errorf("%w: power_levels.notifications.%s must be an integer", ErrBadEvent, key)
+				}
+			}
+
+			continue
+		}
+
+		// Именованные уровни - только целые (type(v) is int в Synapse: ни строка,
+		// ни true, ни null).
+		if _, named := namedLevels[field]; named {
+			if !powerlevel.IsInteger(value) {
+				return fmt.Errorf("%w: power_levels.%s must be an integer", ErrBadEvent, field)
+			}
+
+			continue
+		}
+
+		trimmed := bytes.TrimSpace(value)
+		if len(trimmed) > 0 && (trimmed[0] == '"' || trimmed[0] == '{' || trimmed[0] == '[') {
+			return fmt.Errorf("%w: power_levels.%s must be an integer", ErrBadEvent, field)
+		}
+	}
+
+	// Значения users и events - целые числа (спека 9.ii-iii).
+	for _, section := range []string{"users", "events"} {
+		if err := requireIntegerValues(raw[section], section); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// namedLevels - скалярные уровни power_levels, которые v10 требует целыми.
+var namedLevels = map[string]struct{}{
+	"users_default": {}, "events_default": {}, "state_default": {},
+	"ban": {}, "redact": {}, "kick": {}, "invite": {},
+}
+
+// parseLevelValues - записанные в content уровни (int() в Synapse): скаляр
+// или значение users/events/notifications, которое не разбирается в целое, -
+// ошибка формата. null - как отсутствующий ключ.
+func parseLevelValues(raw map[string]json.RawMessage) (levelValues, error) {
+	next := levelValues{
+		scalars: map[string]*int64{}, users: map[string]int64{}, events: map[string]int64{},
+		notifications: map[string]int64{},
+	}
+
+	for field := range namedLevels {
+		value, present := raw[field]
+		if !present || isJSONNull(value) {
+			continue
+		}
+
+		level, ok := powerlevel.Parse(value)
+		if !ok {
+			return levelValues{}, fmt.Errorf("%w: power_levels.%s is not an integer", ErrBadEvent, field)
+		}
+
+		next.scalars[field] = &level
+	}
+
+	sections := map[string]map[string]int64{"users": next.users, "events": next.events, "notifications": next.notifications}
+
+	for section, out := range sections {
+		value, present := raw[section]
+		if !present || isJSONNull(value) {
+			continue
+		}
+
+		var values map[string]json.RawMessage
+		if json.Unmarshal(value, &values) != nil {
+			return levelValues{}, fmt.Errorf("%w: power_levels.%s must be an object", ErrBadEvent, section)
+		}
+
+		for key, item := range values {
+			level, ok := powerlevel.Parse(item)
+			if !ok {
+				return levelValues{}, fmt.Errorf("%w: power_levels.%s.%s is not an integer", ErrBadEvent, section, key)
+			}
+
+			out[key] = level
+		}
+	}
+
+	return next, nil
 }
 
 // levelValues - уровни из content m.room.power_levels так, как они записаны:
@@ -1051,8 +1165,7 @@ func notificationLevels(raw json.RawMessage) map[string]int64 {
 	out := make(map[string]int64, len(values))
 
 	for key, value := range values {
-		var number int64
-		if json.Unmarshal(value, &number) == nil {
+		if number, ok := powerlevel.Parse(value); ok {
 			out[key] = number
 		}
 	}
@@ -1073,8 +1186,7 @@ func requireIntegerValues(raw json.RawMessage, section string) error {
 	}
 
 	for key, value := range values {
-		var number int64
-		if err := json.Unmarshal(value, &number); err != nil {
+		if !powerlevel.IsInteger(value) {
 			return fmt.Errorf("%w: power_levels.%s.%s must be an integer", ErrBadEvent, section, key)
 		}
 	}

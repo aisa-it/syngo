@@ -5,6 +5,34 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.8 - 2026-12-04
+
+Patch release on the Synapse 1.165 baseline: full support of room version 9.
+
+- Rooms of version 9, as they come from older Synapse installations, work fully after
+  migration: messages, state changes, membership (invite, join, leave, kick, ban, unban),
+  redactions and room upgrade. Federation works too: `make_join` and `send_join` with `ver=9`,
+  and `/send` into such rooms. Before, syngo treated rooms below v10 as v10, and imported v9
+  rooms with string power levels could not be read at all. Version 9 can also be created
+  (`room_version` in `createRoom`, upgrade target), matching `/capabilities`.
+- Room v9 auth rules follow Synapse (`enforce_int_power_levels` and
+  `knock_restricted_join_rule` only from v10):
+  - power levels in events from federation and imported history may be strings with an
+    integer (`"50"`), parsed like Python's `int()` in Synapse;
+  - `knock_restricted` is not a join rule in v9, so joining needs an invite and knocking is
+    not allowed;
+  - in v10 and later rooms, the named levels must be JSON integers. `true` and `null` are now
+    rejected too, as in Synapse.
+- Power levels sent by local clients must be integers in any room version, as Synapse's
+  event validator requires. This covers `power_levels` state and
+  `power_level_content_override` in `createRoom`; other values get `400 M_BAD_JSON`.
+- A single power level parser is shared by auth rules, state resolution, push rules,
+  redactions and room upgrade. Before, there were four slightly different ones.
+- `tools/synapse-export/fixture/gen.sh` has `SCENARIO=v9`: a v9 room from a live Synapse
+  1.165 for `TestImportSynapseRoomV9`.
+- Rooms of versions 1 to 8 are still imported as history only. Upgrade them in Synapse before
+  the migration (see the runbook).
+
 ## v1.165.7 - 2026-12-04
 
 Patch release on the Synapse 1.165 baseline: fixes the state group migration of v1.165.6.

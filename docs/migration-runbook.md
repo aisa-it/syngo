@@ -71,7 +71,10 @@ export SYNAPSE_DSN='postgresql://synapse_ro@db/synapse'   # БД останов�
 export SERVER_NAME=matrix.example.org
 
 # 3.0 (до окна) версии комнат источника: переносятся 1-12 (v12 - room_id без домена);
-#     прочие (org.matrix.*, 13+) syngo-import не переносит - ошибка и код 1.
+#     после переезда полностью работают v9-v12 (события, состояние, членство, федерация);
+#     в комнаты v1-v8 переносится история, писать в них syngo не умеет - замените их
+#     (/upgrade) в Synapse до окна. Прочие (org.matrix.*, 13+) syngo-import не переносит -
+#     ошибка и код 1.
 #     Тот же список печатает syngo-import -dry-run («версии комнат: ...»)
 psql "$SYNAPSE_DSN" -At -c 'SELECT room_version, count(*) FROM rooms GROUP BY 1 ORDER BY 1'
 

@@ -431,7 +431,7 @@ func countRecord(counts *counters, record *dumpRecord, serverName string) {
 }
 
 // roomVersionSupported - версия комнаты, правила которой у нас есть: числовые 1-12
-// (v1-v9 переносятся историей, v10-v12 - полностью).
+// (v1-v8 переносятся историей, v9-v12 - полностью).
 func roomVersionSupported(version string) bool {
 	number, err := strconv.Atoi(version)
 

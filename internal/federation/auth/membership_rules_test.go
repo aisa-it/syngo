@@ -14,7 +14,7 @@ func stateWith(t *testing.T, extra ...auth.Event) auth.State {
 
 	events := make([]auth.Event, 0, 4+len(extra))
 	events = append(events,
-		ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local"}`, nil),
+		ev("m.room.create", "@alice:test.local", ptr(""), `{"creator":"@alice:test.local","room_version":"10"}`, nil),
 		ev("m.room.power_levels", "@alice:test.local", ptr(""),
 			`{"users":{"@alice:test.local":100,"@carol:test.local":0},"state_default":50,"invite":0,"kick":50,"ban":50}`, nil),
 		ev("m.room.member", "@alice:test.local", ptr("@alice:test.local"), `{"membership":"join"}`, nil),

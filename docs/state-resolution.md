@@ -1,6 +1,6 @@
 # State resolution v2 и v2.1
 
-Порт Matrix State Resolution v2 (комнаты v10/v11) и v2.1 (MSC4297, комнаты v12 и
+Порт Matrix State Resolution v2 (комнаты v9-v11) и v2.1 (MSC4297, комнаты v12 и
 `org.matrix.hydra.11`) в `internal/state`. Эталон поведения - `synapse/state/v2.py` (pin
 40f63e0); спецификация - Matrix room version 10/12.
 
