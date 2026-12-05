@@ -5,6 +5,53 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.10 - 2026-12-05
+
+Patch release on the Synapse 1.165 baseline: Element Call support (MSC4140, MSC4143).
+
+- **Delayed events (MSC4140).** A client schedules an event with a delay. The server sends it
+  as that user unless the client cancels it, restarts the delay or sends it itself. Element
+  Call uses this to end a call for a participant whose client disappeared. Behaviour follows
+  Synapse 1.165.
+  - Scheduling:
+    - `?org.matrix.msc4140.delay=<ms>` on `PUT /rooms/{roomId}/send/...` and
+      `PUT /rooms/{roomId}/state/...`;
+    - `PUT /_matrix/client/unstable/org.matrix.msc4140/rooms/{roomId}/delayed_event/{type}/{txnId}`
+      with `delay_ms`, `content` and `state_key`.
+
+    All three return `{"delay_id"}`. Repeating a request with the same transaction ID returns
+    the same `delay_id`.
+  - Management under `/_matrix/client/unstable/org.matrix.msc4140/delayed_events`:
+    - list (with the legacy `delay` and `running_since` fields) and single;
+    - `cancel`, `restart` and `send`, both as a `POST` with `{"action"}` and as their own
+      paths.
+  - An event that could not be sent now (auth rules against the current state) is refused
+    when it is scheduled. A change of the user's own membership is checked when it is sent.
+  - Errors:
+    - `ORG.MATRIX.MSC4140_DELAY_TOO_LARGE` above the maximum delay;
+    - `429 M_LIMIT_EXCEEDED` with `retry_after_ms` above the per-user limit;
+    - `403 M_FORBIDDEN` when delayed events are disabled;
+    - `404 M_NOT_FOUND` for an unknown or foreign `delay_id`.
+  - Sending:
+    - A background loop in `syngod` sends due events. Of several due events with the same
+      state key, only the first is sent.
+    - Events whose sending was interrupted by a restart are sent again after it. The send is
+      keyed by `delay_id`, so this cannot produce a second event.
+    - Deactivating a user cancels their pending events.
+  - Advertised as `org.matrix.msc4140` in `/versions` `unstable_features` and as
+    `org.matrix.msc4140.delayed_events` (`max_delay_ms`, `max_scheduled`) in `/capabilities`.
+  - New config section `delayed_events`: `max_event_delay_duration` (0 = disabled, as in
+    Synapse; Element Call recommends 24h) and `max_per_user` (default 100). New limiter
+    `rate_limit.delayed_event_mgmt` (1/s, burst 5, like Synapse's `rc_delayed_event_mgmt`).
+    New table `delayed_events` (migration 0050).
+- **MatrixRTC transports (MSC4143).** `GET /_matrix/client/v1/rtc/transports` (`transports`)
+  and `GET /_matrix/client/unstable/org.matrix.msc4143/rtc/transports` (`rtc_transports`, `{}`
+  when none) serve the new `matrix_rtc.transports` config section. It is validated like
+  Synapse's: `livekit` needs `url` or `livekit_service_url`, `m.livekit` needs `url`.
+  `/versions` advertises `org.matrix.msc4143` and `org.matrix.msc4143.stable`.
+- The runbook lists the matching Synapse settings. Delayed events pending in Synapse are not
+  migrated; Element Call schedules them again when the user rejoins a call.
+
 ## v1.165.9 - 2026-12-05
 
 Patch release on the Synapse 1.165 baseline: space creation policy.
