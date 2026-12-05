@@ -177,6 +177,11 @@ func (s *Server) writeRoomError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	// Политика пространств: текст отказа задает оператор (space_policy).
+	if writeSpacePolicyError(w, err) {
+		return
+	}
+
 	switch {
 	case errors.Is(err, core.ErrStillJoined):
 		writeMatrixError(w, http.StatusBadRequest, ErrCodeUnknown, "User is in room")

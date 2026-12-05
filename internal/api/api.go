@@ -268,7 +268,8 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 		roomStore := store.NewRoomStore(db)
 		profileStore := store.NewProfileStore(db)
 		// Профиль участника - в m.room.member при join и invite.
-		s.rooms = core.NewRoomService(roomStore, cfg.Matrix.ServerName).WithProfiles(profileStore.Profile)
+		s.rooms = core.NewRoomService(roomStore, cfg.Matrix.ServerName).WithProfiles(profileStore.Profile).
+			WithSpacePolicy(spacePolicy(cfg.SpacePolicy), userIsAdmin(store.NewAuthStore(db)))
 		s.admin = core.NewAdminService(db, roomStore, s.rooms, core.AdminOptions{
 			ServerName:     cfg.Matrix.ServerName,
 			AuditRetention: cfg.Admin.AuditRetention.Std(),

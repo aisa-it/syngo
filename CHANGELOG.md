@@ -5,6 +5,26 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.9 - 2026-12-05
+
+Patch release on the Synapse 1.165 baseline: space creation policy.
+
+- New config section `space_policy` replaces the Synapse module
+  `space_policy.SpaceCreationPolicy`. It applies to rooms created with
+  `creation_content.type = m.space`; ordinary rooms are not restricted.
+  - `allowed_creators`: users who may create spaces. Empty means everyone.
+  - `block_personal_favorites` with `favorites_names` (default: "Избранное", "Favorites",
+    "Favourites"): spaces with such a name are refused, also for allowed creators. The name
+    comes from `name` and from `m.room.name` in `initial_state`, compared case-insensitively
+    without surrounding spaces.
+  - A refusal is `403 M_FORBIDDEN` with `forbidden_message` or `favorites_message` from the
+    config.
+- The policy runs where Synapse calls a module's `user_may_create_room`:
+  - in `createRoom`, where server admins are not checked;
+  - when a space is replaced with `/upgrade`. This check applies to everyone, and the
+    replacement stays a space.
+- The runbook shows where to move the module settings from `homeserver.yaml`.
+
 ## v1.165.8 - 2026-12-04
 
 Patch release on the Synapse 1.165 baseline: full support of room version 9.

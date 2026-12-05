@@ -146,6 +146,17 @@ admin:
 redaction:
   retention_period: 168h
 
+# Политика создания пространств (комнат с creation_content.type = m.space) - замена
+# модуля Synapse space_policy.SpaceCreationPolicy. Обычные комнаты не ограничиваются.
+# Админы сервера создают пространства без проверки; замена пространства (/upgrade)
+# проверяется для всех. Отказ - 403 M_FORBIDDEN с текстом ниже.
+space_policy:
+  allowed_creators: []              # кто может создавать пространства; пусто = все
+  block_personal_favorites: false   # запрет личных «Избранное» по имени (и для allowed_creators)
+  favorites_names: ["Избранное", "Favorites", "Favourites"]  # без учета регистра
+  forbidden_message: ""             # пусто = "You are not allowed to create spaces"
+  favorites_message: ""             # пусто = "Personal favorites spaces are not allowed"
+
 # TURN для звонков. Пусто = /voip/turnServer отдаёт {} (TURN выключен).
 voip:
   uris: []            # например ["turn:turn.example.org:3478?transport=udp"]

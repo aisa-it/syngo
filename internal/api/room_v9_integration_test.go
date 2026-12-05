@@ -10,13 +10,13 @@ import (
 	"testing"
 )
 
-// v9Env - сервер и действия пользователей в комнате v9.
-type v9Env struct {
+// clientEnv - сервер и действия пользователей через Client-Server API.
+type clientEnv struct {
 	t      *testing.T
 	server *Server
 }
 
-func (e *v9Env) call(token, method, path, body string, want int) []byte {
+func (e *clientEnv) call(token, method, path, body string, want int) []byte {
 	e.t.Helper()
 
 	rec := do(e.t, e.server, method, path, body, token)
@@ -27,7 +27,7 @@ func (e *v9Env) call(token, method, path, body string, want int) []byte {
 	return rec.Body.Bytes()
 }
 
-func (e *v9Env) userID(token string) string {
+func (e *clientEnv) userID(token string) string {
 	e.t.Helper()
 
 	var who struct {
@@ -41,7 +41,7 @@ func (e *v9Env) userID(token string) string {
 	return who.UserID
 }
 
-func (e *v9Env) createRoom(token, body string) string {
+func (e *clientEnv) createRoom(token, body string) string {
 	e.t.Helper()
 
 	var created struct {
@@ -55,11 +55,11 @@ func (e *v9Env) createRoom(token, body string) string {
 	return created.RoomID
 }
 
-func (e *v9Env) path(roomID, rest string) string {
+func (e *clientEnv) path(roomID, rest string) string {
 	return "/_matrix/client/v3/rooms/" + url.PathEscape(roomID) + rest
 }
 
-func (e *v9Env) send(token, roomID, txn, text string, want int) string {
+func (e *clientEnv) send(token, roomID, txn, text string, want int) string {
 	e.t.Helper()
 
 	body := e.call(token, http.MethodPut, e.path(roomID, "/send/m.room.message/"+txn),
@@ -74,7 +74,7 @@ func (e *v9Env) send(token, roomID, txn, text string, want int) string {
 	return sent.EventID
 }
 
-func (e *v9Env) membership(token, roomID, action, target string, want int) {
+func (e *clientEnv) membership(token, roomID, action, target string, want int) {
 	e.t.Helper()
 
 	body := `{}`
@@ -90,7 +90,7 @@ func (e *v9Env) membership(token, roomID, action, target string, want int) {
 // Synapse), полный цикл членства, redaction и knock_restricted, которого в v9
 // нет.
 func TestRoomV9(t *testing.T) {
-	e := &v9Env{t: t, server: newIntegrationServer(t)}
+	e := &clientEnv{t: t, server: newIntegrationServer(t)}
 
 	alice := registerHTTP(t, e.server, "v9alice", "A")
 	bob := registerHTTP(t, e.server, "v9bob", "B")
