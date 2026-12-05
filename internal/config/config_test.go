@@ -198,6 +198,28 @@ func TestValidate(t *testing.T) {
 			wantErr: "log.level",
 		},
 		{
+			name:    "delayed_events negative limit",
+			mutate:  func(c *config.Config) { c.DelayedEvents.MaxPerUser = -1 },
+			wantErr: "delayed_events",
+		},
+		{
+			name:    "matrix_rtc transport without type",
+			mutate:  func(c *config.Config) { c.MatrixRTC.Transports = []map[string]any{{"url": "wss://sfu"}} },
+			wantErr: "matrix_rtc.transports[0]: type is required",
+		},
+		{
+			name:    "matrix_rtc livekit without url",
+			mutate:  func(c *config.Config) { c.MatrixRTC.Transports = []map[string]any{{"type": "livekit"}} },
+			wantErr: "livekit requires url or livekit_service_url",
+		},
+		{
+			name: "matrix_rtc m.livekit without url",
+			mutate: func(c *config.Config) {
+				c.MatrixRTC.Transports = []map[string]any{{"type": "m.livekit", "livekit_service_url": "https://jwt"}}
+			},
+			wantErr: "m.livekit requires url",
+		},
+		{
 			name:    "space_policy creator without server",
 			mutate:  func(c *config.Config) { c.SpacePolicy.AllowedCreators = []string{"@alice:example.org", "bob"} },
 			wantErr: "space_policy.allowed_creators[1]",
@@ -869,5 +891,49 @@ space_policy:
 		got.FavoritesNames[0] != "Мое избранное" || got.ForbiddenMessage != "Пространства создают администраторы" ||
 		got.FavoritesMessage != "Личное избранное запрещено" {
 		t.Fatalf("space_policy из файла: %+v", got)
+	}
+}
+
+// TestElementCallConfig — delayed_events (MSC4140) выключены по умолчанию (как в
+// Synapse без max_event_delay_duration), лимит на пользователя 100; matrix_rtc
+// и лимит управления читаются из файла.
+func TestElementCallConfig(t *testing.T) {
+	t.Setenv(config.EnvName, "dev")
+
+	def := config.Default()
+	if def.DelayedEvents.MaxEventDelayDuration != 0 || def.DelayedEvents.MaxPerUser != 100 || len(def.MatrixRTC.Transports) != 0 ||
+		def.RateLimit.DelayedEventMgmt != (config.RateLimitAction{Enabled: true, PerSecond: 1, Burst: 5}) {
+		t.Fatalf("по умолчанию: %+v %+v %+v", def.DelayedEvents, def.MatrixRTC, def.RateLimit.DelayedEventMgmt)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	body := `
+matrix:
+  server_name: example.org
+delayed_events:
+  max_event_delay_duration: 24h
+  max_per_user: 50
+matrix_rtc:
+  transports:
+    - type: livekit
+      livekit_service_url: https://livekit-jwt.example.org
+    - type: m.livekit
+      url: wss://sfu.example.org
+rate_limit:
+  delayed_event_mgmt: { enabled: true, per_second: 2, burst: 10 }
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.DelayedEvents.MaxEventDelayDuration.Std() != 24*time.Hour || cfg.DelayedEvents.MaxPerUser != 50 ||
+		len(cfg.MatrixRTC.Transports) != 2 || cfg.MatrixRTC.Transports[1]["url"] != "wss://sfu.example.org" ||
+		cfg.RateLimit.DelayedEventMgmt.Burst != 10 {
+		t.Fatalf("из файла: %+v %+v %+v", cfg.DelayedEvents, cfg.MatrixRTC, cfg.RateLimit.DelayedEventMgmt)
 	}
 }

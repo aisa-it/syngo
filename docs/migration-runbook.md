@@ -32,6 +32,7 @@
 | Пароли | bcrypt-хеши переносятся как есть, **пере-хешируются в argon2id при первом входе**; `password_config.pepper` Synapse задать в `auth.password_pepper`, NFKC учитывается |
 | Учетки LDAP (пустой хеш) | входят через `auth.ldap` (те же параметры, что у synapse-ldap3; ADR-0010) |
 | SSO (`user_external_ids`) | `export.sql` + `syngo-import` (kind=user_external_id, сверка `external_ids`); вход - `auth.oidc_providers` с теми же `idp_id`, `server.public_baseurl` - тот же адрес callback, что у Synapse (ADR-0010) |
+| Element Call: `max_event_delay_duration`, `experimental_features.msc4140_max_delayed_events_per_user`, `matrix_rtc.transports`, `rc_delayed_event_mgmt` | секции `delayed_events`, `matrix_rtc` и `rate_limit.delayed_event_mgmt` конфига syngod с теми же значениями (`config.example.yaml`); стоящие в Synapse отложенные события не переносятся - Element Call ставит их заново при следующем входе в звонок |
 | Модуль `space_policy.SpaceCreationPolicy` (кто создает пространства) | настройки модуля из `modules:` в `homeserver.yaml` - в секцию `space_policy` конфига syngod: `allowed_creators`, `block_personal_favorites`, `favorites_names`, `forbidden_message`, `favorites_message` (см. `config.example.yaml`); как у модуля, админы сервера создают пространства без проверки, замена пространства (`/upgrade`) проверяется для всех |
 
 | Не переносится | Почему / что делать |

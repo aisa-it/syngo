@@ -81,6 +81,29 @@ type Config struct {
 	// SpacePolicy - кто может создавать пространства (замена модуля Synapse
 	// space_policy.SpaceCreationPolicy).
 	SpacePolicy SpacePolicy `yaml:"space_policy"`
+	// DelayedEvents - отложенные события MSC4140 (Element Call).
+	DelayedEvents DelayedEvents `yaml:"delayed_events"`
+	// MatrixRTC - транспорты звонков MatrixRTC (MSC4143, Element Call).
+	MatrixRTC MatrixRTC `yaml:"matrix_rtc"`
+}
+
+// DelayedEvents - отложенные события MSC4140: клиент ставит событие с задержкой,
+// сервер отправляет его, если клиент не отменил и не перезапустил задержку
+// (Element Call так выходит из звонка, когда клиент пропал). Включены, если оба
+// значения больше нуля, как в Synapse.
+type DelayedEvents struct {
+	// MaxEventDelayDuration - наибольшая задержка (max_event_delay_duration в
+	// Synapse); 0 - отложенные события выключены.
+	MaxEventDelayDuration Duration `yaml:"max_event_delay_duration"`
+	// MaxPerUser - сколько отложенных событий может стоять у пользователя
+	// (experimental_features.msc4140_max_delayed_events_per_user, по умолчанию 100).
+	MaxPerUser int `yaml:"max_per_user"`
+}
+
+// MatrixRTC - транспорты MatrixRTC для GET /rtc/transports (matrix_rtc.transports
+// в Synapse): например, {type: livekit, livekit_service_url: https://...}.
+type MatrixRTC struct {
+	Transports []map[string]any `yaml:"transports"`
 }
 
 // SpacePolicy - политика создания пространств (комнат с creation_content.type
@@ -521,17 +544,21 @@ type RateLimit struct {
 	Send         RateLimitAction `yaml:"send"`
 	MediaUpload  RateLimitAction `yaml:"media_upload"`
 	Sync         RateLimitAction `yaml:"sync"`
+	// DelayedEventMgmt - управление отложенными событиями (cancel, restart,
+	// send, чтение), rc_delayed_event_mgmt в Synapse.
+	DelayedEventMgmt RateLimitAction `yaml:"delayed_event_mgmt"`
 }
 
 // Actions возвращает лимиты по именам для валидации и логов.
 func (r RateLimit) Actions() map[string]RateLimitAction {
 	return map[string]RateLimitAction{
-		"rate_limit.login_ip":      r.LoginIP,
-		"rate_limit.login_account": r.LoginAccount,
-		"rate_limit.register_ip":   r.RegisterIP,
-		"rate_limit.send":          r.Send,
-		"rate_limit.media_upload":  r.MediaUpload,
-		"rate_limit.sync":          r.Sync,
+		"rate_limit.login_ip":           r.LoginIP,
+		"rate_limit.login_account":      r.LoginAccount,
+		"rate_limit.register_ip":        r.RegisterIP,
+		"rate_limit.send":               r.Send,
+		"rate_limit.media_upload":       r.MediaUpload,
+		"rate_limit.sync":               r.Sync,
+		"rate_limit.delayed_event_mgmt": r.DelayedEventMgmt,
 	}
 }
 
@@ -640,6 +667,7 @@ func Default() Config {
 		SpacePolicy: SpacePolicy{
 			FavoritesNames: []string{"Избранное", "Favorites", "Favourites"},
 		},
+		DelayedEvents: DelayedEvents{MaxPerUser: 100},
 		Media: Media{
 			StorageBackend: "local",
 			Directory:      "var/media",
@@ -659,6 +687,9 @@ func Default() Config {
 			Send:         RateLimitAction{Enabled: true, PerSecond: 0.2, Burst: 10},
 			MediaUpload:  RateLimitAction{Enabled: true, PerSecond: 10, Burst: 50},
 			Sync:         RateLimitAction{Enabled: true, PerSecond: 2, Burst: 20},
+			// rc_delayed_event_mgmt Synapse: Element Call продлевает задержку каждые
+			// несколько секунд.
+			DelayedEventMgmt: RateLimitAction{Enabled: true, PerSecond: 1, Burst: 5},
 		},
 		Log: Log{
 			Level:  "info",
@@ -818,6 +849,14 @@ func (c Config) Validate() error {
 
 	if c.Redaction.RetentionPeriod < 0 {
 		return errors.New("config: redaction.retention_period must be >= 0")
+	}
+
+	if c.DelayedEvents.MaxEventDelayDuration < 0 || c.DelayedEvents.MaxPerUser < 0 {
+		return errors.New("config: delayed_events.max_event_delay_duration and max_per_user must be >= 0")
+	}
+
+	if err := validateRTCTransports(c.MatrixRTC.Transports); err != nil {
+		return err
 	}
 
 	for i, userID := range c.SpacePolicy.AllowedCreators {
@@ -1227,4 +1266,30 @@ func (c Config) String() string {
 	return fmt.Sprintf("addr=%s ops_addr=%s server_name=%s db=%s log=%s/%s trusted_proxies=%d",
 		c.Server.Addr, c.Server.OpsAddr, c.Matrix.ServerName, dsn, c.Log.Level, c.Log.Format,
 		len(c.Server.TrustedProxies))
+}
+
+// validateRTCTransports - транспорты matrix_rtc как в Synapse (TransportConfigModel):
+// type - строка; livekit требует url или livekit_service_url, m.livekit - url.
+func validateRTCTransports(transports []map[string]any) error {
+	for i, transport := range transports {
+		kind, ok := transport["type"].(string)
+		if !ok || kind == "" {
+			return fmt.Errorf("config: matrix_rtc.transports[%d]: type is required", i)
+		}
+
+		str := func(key string) string {
+			value, _ := transport[key].(string)
+
+			return value
+		}
+
+		switch {
+		case kind == "livekit" && str("url") == "" && str("livekit_service_url") == "":
+			return fmt.Errorf("config: matrix_rtc.transports[%d]: livekit requires url or livekit_service_url", i)
+		case kind == "m.livekit" && str("url") == "":
+			return fmt.Errorf("config: matrix_rtc.transports[%d]: m.livekit requires url", i)
+		}
+	}
+
+	return nil
 }

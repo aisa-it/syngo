@@ -34,7 +34,12 @@ type Server struct {
 	db       *store.DB
 	auth     *core.Auth
 	rooms    *core.RoomService
-	keys     *core.KeysService
+	// delayed - отложенные события MSC4140 (nil без БД); delayedStop и
+	// delayedDone - цикл отправки (StartDelayedEvents, CloseDelayedEvents).
+	delayed     *core.DelayedEventsService
+	delayedStop context.CancelFunc
+	delayedDone chan struct{}
+	keys        *core.KeysService
 	// keyBackup и crossSigning - сервисы E2EE поверх хранилища.
 	keyBackup    *core.KeyBackupService
 	crossSigning *core.CrossSigningService
@@ -270,6 +275,7 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 		// Профиль участника - в m.room.member при join и invite.
 		s.rooms = core.NewRoomService(roomStore, cfg.Matrix.ServerName).WithProfiles(profileStore.Profile).
 			WithSpacePolicy(spacePolicy(cfg.SpacePolicy), userIsAdmin(store.NewAuthStore(db)))
+		s.delayed = s.newDelayedEvents()
 		s.admin = core.NewAdminService(db, roomStore, s.rooms, core.AdminOptions{
 			ServerName:     cfg.Matrix.ServerName,
 			AuditRetention: cfg.Admin.AuditRetention.Std(),
@@ -533,6 +539,8 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 				r.Get("/rooms/{roomId}/relations/{eventId}/{relType}/{eventType}", s.handleRelations)
 				r.Get("/rooms/{roomId}/threads", s.handleThreads)
 				r.Get("/rooms/{roomId}/threads/{threadId}", s.handleThread)
+				// MatrixRTC (MSC4143, Element Call): транспорты звонков из конфига.
+				r.Get("/rtc/transports", s.handleRTCTransports)
 			})
 		})
 
@@ -599,6 +607,13 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 			r.Use(s.requireAuth)
 			r.With(s.syncRateLimit).Post("/sync", s.handleSlidingSync)
 		})
+
+		// Отложенные события MSC4140 (Element Call): постановка и управление.
+		s.registerDelayedEventRoutes(r)
+
+		// Транспорты MatrixRTC по unstable-префиксу MSC4143 (Element Call до
+		// стабильного /v1/rtc/transports).
+		r.With(s.requireAuth).Get("/unstable/org.matrix.msc4143/rtc/transports", s.handleRTCTransportsUnstable)
 
 		// MSC3391 (удаление account data) клиенты зовут по unstable-префиксу: те же
 		// обработчики, что и DELETE в v3 (Complement msc3391).

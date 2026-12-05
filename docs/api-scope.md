@@ -102,6 +102,23 @@ Element X (iOS, Android) синхронизируется **только** че�
 | Расширения `to_device` (MSC3885), `e2ee` (MSC3884), `account_data` (MSC3959), `receipts` (MSC3960), `typing` (MSC3961), фильтр `lists`/`rooms` | готов | данные - те же сервисы, что у `/sync` |
 | Расширения `io.element.msc4308.thread_subscriptions`, `org.matrix.msc4354.sticky_events`, профили (MSC4262); `knock_state`; липкие параметры списков | не начат | Synapse первые три держит за экспериментальными флагами; клиенты без них работают |
 
+### Element Call: отложенные события (MSC4140) и транспорты MatrixRTC (MSC4143)
+
+Element Call публикует участие в звонке состоянием `org.matrix.msc3401.call.member` и ставит
+отложенный «выход» (пустое состояние), который продлевает, пока клиент жив: пропавший участник
+выходит из звонка сам. Транспорты (LiveKit) клиент берет из `rtc/transports`. Эталон - Synapse
+1.165 (`synapse/handlers/delayed_events.py`, `synapse/rest/client/delayed_events.py`,
+`matrixrtc.py`).
+
+| Что | Статус | Как сделано |
+|---|---|---|
+| `?org.matrix.msc4140.delay` у `PUT /send/...` и `PUT /state/...`; `PUT /unstable/org.matrix.msc4140/rooms/{roomId}/delayed_event/{type}/{txnId}` | готов | `core.DelayedEventsService`, `internal/api/delayed_events.go`; миграция 0050 `delayed_events`; повтор txn - тот же `delay_id`; событие проверяется правилами авторизации при постановке (кроме смены своего членства) |
+| `GET/POST /unstable/org.matrix.msc4140/delayed_events[/{delay_id}[/cancel\|restart\|send]]` | готов | лимит `rate_limit.delayed_event_mgmt`; список - с полями `delay`/`running_since` ранних редакций MSC |
+| Отправка по сроку | готов | цикл в `syngod` (`StartDelayedEvents`); после рестарта посреди отправки - повтор с ключом транзакции `delayed:<delay_id>` (второго события не будет); из событий одного ключа состояния уходит первое; деактивация отменяет |
+| Объявление и лимиты | готов | `/versions`: `org.matrix.msc4140` (если `delayed_events.max_event_delay_duration` > 0); `/capabilities`: `org.matrix.msc4140.delayed_events` |
+| `GET /v1/rtc/transports`, `GET /unstable/org.matrix.msc4143/rtc/transports` | готов | из `matrix_rtc.transports`; `/versions`: `org.matrix.msc4143`, `org.matrix.msc4143.stable` |
+| Липкие события MSC4354 (`sticky_duration_ms`) | не начат | в Synapse за экспериментальным флагом |
+
 ## 3. P2 - после P1 / по запросу
 
 | Группа | Эндпоинты | Почему P2 |
