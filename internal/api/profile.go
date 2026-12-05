@@ -221,8 +221,9 @@ func (s *Server) handleProfileField(w http.ResponseWriter, r *http.Request, fiel
 		return
 	}
 
-	// MSC4429: рассылка в фон, ответ клиенту не ждёт N×SendState.
-	if changed {
+	// MSC4429: рассылка в фон, ответ клиенту не ждёт N×SendState. Профиль
+	// пользователя в shadow ban меняется, но по комнатам не расходится (Synapse).
+	if changed && !isShadowBanned(r) {
 		s.propagateProfileAsync(r.Context(), userID)
 	}
 

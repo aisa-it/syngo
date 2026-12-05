@@ -266,3 +266,47 @@ func (s *MediaStore) DeleteExpiredPending(ctx context.Context, uploader string, 
 
 	return nil
 }
+
+var _ media.Deleter = (*MediaStore)(nil)
+
+// DeleteMedia удаляет метаданные медиа и возвращает ключ объекта.
+func (s *MediaStore) DeleteMedia(ctx context.Context, serverName, mediaID string) (string, error) {
+	var key string
+
+	err := s.db.pool.QueryRow(ctx, `DELETE FROM media WHERE server_name = $1 AND media_id = $2 RETURNING storage_key`,
+		serverName, mediaID).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", media.ErrNotFound
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("store: delete media: %w", err)
+	}
+
+	return key, nil
+}
+
+// RemoteMediaIdleSince - кеш чужих медиа без обращений с before (старые первыми).
+func (s *MediaStore) RemoteMediaIdleSince(ctx context.Context, before time.Time, limit int) ([]media.Meta, error) {
+	rows, err := s.db.pool.Query(ctx, `SELECT server_name, media_id, storage_key FROM media
+		WHERE is_remote AND coalesce(last_accessed_at, created_at) < $1
+		ORDER BY coalesce(last_accessed_at, created_at) LIMIT $2`, before, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: idle remote media: %w", err)
+	}
+
+	defer rows.Close()
+
+	var out []media.Meta
+
+	for rows.Next() {
+		var meta media.Meta
+		if err := rows.Scan(&meta.ServerName, &meta.MediaID, &meta.StorageKey); err != nil {
+			return nil, fmt.Errorf("store: idle remote media: %w", err)
+		}
+
+		out = append(out, meta)
+	}
+
+	return out, rows.Err()
+}

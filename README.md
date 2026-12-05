@@ -33,7 +33,8 @@ conformance suite.
   synapse-ldap3) and SSO via OpenID Connect (`oidc_providers` format of Synapse).
 - **Operations:** `/health` and `/health/ready`, Prometheus metrics on a separate listener,
   alert rules and a Grafana dashboard (`deploy/monitoring/`), backup/restore scripts, a
-  production docker-compose setup and a systemd unit, admin API, a space creation policy
+  production docker-compose setup and a systemd unit, an admin API (its own and the
+  Synapse-compatible `/_synapse/admin`, so synapse-admin and scripts keep working), a space creation policy
   (`space_policy`, replaces the Synapse module `space_policy.SpaceCreationPolicy`).
 
 ## Status

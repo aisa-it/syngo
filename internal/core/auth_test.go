@@ -63,8 +63,8 @@ func (f *fakeStore) UpdatePasswordHash(_ context.Context, userID, passwordHash s
 
 // SessionByRefreshHash — по хешу refresh ищем сессию в общем наборе токенов.
 func (f *fakeStore) SessionByRefreshHash(_ context.Context, refreshHash []byte) (core.Session, error) {
-	for _, session := range f.tokens {
-		return session, nil
+	for key := range f.tokens {
+		return f.tokens[key], nil
 	}
 
 	return core.Session{}, core.ErrNotFound
@@ -197,8 +197,8 @@ func (f *fakeStore) DeactivateUser(_ context.Context, userID string) error {
 func (f *fakeStore) RevokeAllTokens(_ context.Context, userID string) (int64, error) {
 	var count int64
 
-	for key, session := range f.tokens {
-		if session.UserID == userID {
+	for key := range f.tokens {
+		if f.tokens[key].UserID == userID {
 			delete(f.tokens, key)
 
 			count++

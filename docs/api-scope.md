@@ -139,7 +139,7 @@ Element Call публикует участие в звонке состояни�
 | Серверное шифрование сообщений (`m.megolm` расшифровка на сервере) | противоречит модели E2EE Matrix; сервер хранит и раздаёт ключи, но не расшифровывает |
 | Federation (Server-Server API) | отдельная спецификация и отдельный этап (ADR-0007); MVP - один сервер. Влияние на схему БД учитывается сразу (`origin`, `prev_events`) |
 | TURN/STUN, звонки | инфраструктурная задача (coturn), не код homeserver'а |
-| Admin API Synapse (`/_synapse/admin/*`) | не входит в спеку; будет собственный admin-контур `/_syngo/admin/v1/*` — формат зафиксирован в [ADR-0008](adr/0008-admin-api.md) |
+| Admin API Synapse (`/_synapse/admin/*`) - вне перечня ниже | не входит в спеку; свой admin-контур `/_syngo/admin/v1/*` ([ADR-0008](adr/0008-admin-api.md)); совместимый набор `/_synapse/admin` для инструментов Synapse - с v1.165.11 (дополнение к ADR-0008): пользователи, устройства, вход от имени, свои лимиты, shadow ban, комнаты (список, сводка, участники, join, make_room_admin, удаление v1/v2 и статус, purge истории), медиа (медиа комнаты, карантин, удаление, purge_media_cache, статистика), server_version; прочие эндпоинты Synapse (event_reports, registration_tokens, server_notices, background_updates и т.д.) - нет |
 | Application Service API, Identity Service API | нет потребителей в корпоративном контуре; добавлять по запросу |
 | `initialSync`, `/events`, `r0`-версии путей | deprecated, удалены/не рекомендуются; поддерживаем только `/v3`-префиксы |
 | Гостевой доступ | вычеркнут 17.11.2026: в закрытом контуре не нужен |

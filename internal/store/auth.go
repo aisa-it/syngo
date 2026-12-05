@@ -185,7 +185,7 @@ func (s *AuthStore) CreateToken(ctx context.Context, token core.TokenRecord) err
 func (s *AuthStore) SessionByTokenHash(ctx context.Context, tokenHash []byte) (core.Session, error) {
 	const query = `
 		SELECT u.user_id, u.localpart, u.display_name, t.device_id, u.deactivated, t.expires_at, t.scope,
-		       t.last_validated_at
+		       t.last_validated_at, u.shadow_banned
 		FROM access_tokens t
 		JOIN users u ON u.user_id = t.user_id
 		WHERE t.token_hash = $1
@@ -200,7 +200,7 @@ func (s *AuthStore) SessionByTokenHash(ctx context.Context, tokenHash []byte) (c
 
 	err := s.db.pool.QueryRow(ctx, query, tokenHash).Scan(
 		&session.UserID, &session.Localpart, &session.DisplayName,
-		&session.DeviceID, &session.Deactivated, &expiresAt, &session.Scope, &lastValidated,
+		&session.DeviceID, &session.Deactivated, &expiresAt, &session.Scope, &lastValidated, &session.ShadowBanned,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -132,6 +132,15 @@ func (s *Server) sendState(w http.ResponseWriter, r *http.Request, stateKey stri
 		return
 	}
 
+	// Shadow ban: состояние и приглашения «записываются» без действия (вход и
+	// выход - как обычно), ответ - несуществующий event_id (как в Synapse).
+	if session.ShadowBanned && (eventType != "m.room.member" || membershipOf(content) == "invite") {
+		s.shadowBanPause(r.Context())
+		writeJSON(w, http.StatusOK, fakeEventResponse())
+
+		return
+	}
+
 	// txn id у state-эндпоинта не обязателен. По телу дедуплицируется только
 	// значение, совпадающее с текущим состоянием; A -> B -> A - новое
 	// событие.

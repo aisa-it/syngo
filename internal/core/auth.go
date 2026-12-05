@@ -81,6 +81,9 @@ type Session struct {
 	IssuedAt time.Time
 	// Scope — назначение токена (см. TokenRecord.Scope).
 	Scope string
+	// ShadowBanned - пользователь в shadow ban (Admin API Synapse): его события и
+	// приглашения не доходят до других, а клиент получает успешные ответы.
+	ShadowBanned bool
 }
 
 // PasswordHasher скрывает алгоритм хеширования пароля (argon2id).
@@ -868,6 +871,13 @@ func (a *Auth) UserByLogin(ctx context.Context, login string) (User, error) {
 	}
 
 	return a.store.UserByLocalpart(ctx, login)
+}
+
+// HashAdminPassword - argon2id-хеш пароля, который задает админ сервера через
+// Admin API Synapse: как там, без требований к длине (до 512 символов проверяет
+// вызывающий).
+func (a *Auth) HashAdminPassword(password string) (string, error) {
+	return a.hasher.Hash(password)
 }
 
 // HashPassword считает argon2id-хеш для внешнего сброса пароля (admin API):

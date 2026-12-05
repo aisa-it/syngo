@@ -64,8 +64,8 @@ func (m *memStore) UpdatePasswordHash(_ context.Context, userID, passwordHash st
 
 // SessionByRefreshHash — упрощённо: первая сессия (тесты refresh не про хранилище).
 func (m *memStore) SessionByRefreshHash(_ context.Context, _ []byte) (core.Session, error) {
-	for _, session := range m.sessions {
-		return session, nil
+	for key := range m.sessions {
+		return m.sessions[key], nil
 	}
 
 	return core.Session{}, core.ErrNotFound
@@ -180,8 +180,8 @@ func (m *memStore) DeactivateUser(_ context.Context, userID string) error {
 func (m *memStore) RevokeAllTokens(_ context.Context, userID string) (int64, error) {
 	var count int64
 
-	for key, session := range m.sessions {
-		if session.UserID == userID {
+	for key := range m.sessions {
+		if m.sessions[key].UserID == userID {
 			delete(m.sessions, key)
 
 			count++

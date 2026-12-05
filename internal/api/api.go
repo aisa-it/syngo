@@ -39,7 +39,11 @@ type Server struct {
 	delayed     *core.DelayedEventsService
 	delayedStop context.CancelFunc
 	delayedDone chan struct{}
-	keys        *core.KeysService
+	// rlOverrides - свои лимиты пользователей (override_ratelimit Admin API).
+	rlOverrides ratelimitOverrides
+	// shadowBanDelay - задержка ответов shadow ban (nil - 1-10 с, как в Synapse).
+	shadowBanDelay func() time.Duration
+	keys           *core.KeysService
 	// keyBackup и crossSigning - сервисы E2EE поверх хранилища.
 	keyBackup    *core.KeyBackupService
 	crossSigning *core.CrossSigningService
@@ -276,6 +280,7 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 		s.rooms = core.NewRoomService(roomStore, cfg.Matrix.ServerName).WithProfiles(profileStore.Profile).
 			WithSpacePolicy(spacePolicy(cfg.SpacePolicy), userIsAdmin(store.NewAuthStore(db)))
 		s.delayed = s.newDelayedEvents()
+		s.loadRatelimitOverrides(context.Background())
 		s.admin = core.NewAdminService(db, roomStore, s.rooms, core.AdminOptions{
 			ServerName:     cfg.Matrix.ServerName,
 			AuditRetention: cfg.Admin.AuditRetention.Std(),
@@ -484,6 +489,8 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 
 	r.Get("/_synapse/admin/v1/register", s.handleSharedSecretNonce)
 	r.With(s.rateLimit(limitRegisterIP, ipKey)).Post("/_synapse/admin/v1/register", s.handleSharedSecretRegister)
+	// Synapse-совместимый Admin API (токен пользователя-админа).
+	s.registerSynapseAdminRoutes(r)
 	r.Group(func(r chi.Router) {
 		r.Use(s.authenticate, s.requireAdmin)
 		r.Get("/_syngo/admin/v1/users", s.handleAdminListUsers)
