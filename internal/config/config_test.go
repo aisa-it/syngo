@@ -198,6 +198,11 @@ func TestValidate(t *testing.T) {
 			wantErr: "log.level",
 		},
 		{
+			name:    "space_policy creator without server",
+			mutate:  func(c *config.Config) { c.SpacePolicy.AllowedCreators = []string{"@alice:example.org", "bob"} },
+			wantErr: "space_policy.allowed_creators[1]",
+		},
+		{
 			name:    "bad log format",
 			mutate:  func(c *config.Config) { c.Log.Format = "xml" },
 			wantErr: "log.format",
@@ -825,5 +830,44 @@ auth:
 	bad.Auth.LDAP = nil
 	if err := bad.Validate(); err == nil {
 		t.Fatal("password_localdb_enabled: false без LDAP принят")
+	}
+}
+
+// TestSpacePolicyConfig — секция space_policy: по умолчанию ничего не
+// ограничивает, имена «Избранное» есть по умолчанию и заменяются списком из файла.
+func TestSpacePolicyConfig(t *testing.T) {
+	t.Setenv(config.EnvName, "dev")
+
+	def := config.Default()
+	if len(def.SpacePolicy.AllowedCreators) != 0 || def.SpacePolicy.BlockPersonalFavorites ||
+		len(def.SpacePolicy.FavoritesNames) == 0 || def.SpacePolicy.FavoritesNames[0] != "Избранное" {
+		t.Fatalf("space_policy по умолчанию: %+v", def.SpacePolicy)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	body := `
+matrix:
+  server_name: example.org
+space_policy:
+  allowed_creators: ["@alice:example.org", "@bob:example.org"]
+  block_personal_favorites: true
+  favorites_names: ["Мое избранное"]
+  forbidden_message: "Пространства создают администраторы"
+  favorites_message: "Личное избранное запрещено"
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	got := cfg.SpacePolicy
+	if len(got.AllowedCreators) != 2 || !got.BlockPersonalFavorites || len(got.FavoritesNames) != 1 ||
+		got.FavoritesNames[0] != "Мое избранное" || got.ForbiddenMessage != "Пространства создают администраторы" ||
+		got.FavoritesMessage != "Личное избранное запрещено" {
+		t.Fatalf("space_policy из файла: %+v", got)
 	}
 }

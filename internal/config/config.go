@@ -78,6 +78,29 @@ type Config struct {
 	Push       Push       `yaml:"push"`
 	Redaction  Redaction  `yaml:"redaction"`
 	Log        Log        `yaml:"log"`
+	// SpacePolicy - кто может создавать пространства (замена модуля Synapse
+	// space_policy.SpaceCreationPolicy).
+	SpacePolicy SpacePolicy `yaml:"space_policy"`
+}
+
+// SpacePolicy - политика создания пространств (комнат с creation_content.type
+// m.space): белый список создателей и запрет личных «Избранное» по имени. Обычные
+// комнаты не ограничиваются, админы сервера в createRoom проходят без проверки
+// (как user_may_create_room модулей Synapse). Отказ - 403 M_FORBIDDEN с текстом
+// из конфига.
+type SpacePolicy struct {
+	// AllowedCreators - user_id, которым можно создавать пространства; пусто - всем.
+	AllowedCreators []string `yaml:"allowed_creators"`
+	// BlockPersonalFavorites - запрет пространств с именем из FavoritesNames
+	// (без учета регистра и пробелов по краям), в том числе для AllowedCreators.
+	BlockPersonalFavorites bool `yaml:"block_personal_favorites"`
+	// FavoritesNames - запрещенные имена (по умолчанию «Избранное», Favorites,
+	// Favourites).
+	FavoritesNames []string `yaml:"favorites_names"`
+	// ForbiddenMessage - текст отказа создателю вне AllowedCreators.
+	ForbiddenMessage string `yaml:"forbidden_message"`
+	// FavoritesMessage - текст отказа для запрещенного имени.
+	FavoritesMessage string `yaml:"favorites_message"`
 }
 
 // Redaction - хранение оригинала удаленных событий.
@@ -614,6 +637,9 @@ func Default() Config {
 		Redaction: Redaction{
 			RetentionPeriod: Duration(7 * 24 * time.Hour),
 		},
+		SpacePolicy: SpacePolicy{
+			FavoritesNames: []string{"Избранное", "Favorites", "Favourites"},
+		},
 		Media: Media{
 			StorageBackend: "local",
 			Directory:      "var/media",
@@ -792,6 +818,13 @@ func (c Config) Validate() error {
 
 	if c.Redaction.RetentionPeriod < 0 {
 		return errors.New("config: redaction.retention_period must be >= 0")
+	}
+
+	for i, userID := range c.SpacePolicy.AllowedCreators {
+		localpart, server, ok := strings.Cut(strings.TrimPrefix(userID, "@"), ":")
+		if !strings.HasPrefix(userID, "@") || !ok || localpart == "" || server == "" {
+			return fmt.Errorf("config: space_policy.allowed_creators[%d] %q: ожидается user_id вида @user:server", i, userID)
+		}
 	}
 
 	switch c.Media.StorageBackend {

@@ -176,6 +176,7 @@ func (s *RoomService) UpgradeRoom(
 		InitialState:   initialState,
 		CreationExtras: extras,
 		PowerLevels:    genesisLevels,
+		upgrade:        true,
 	})
 	if err != nil {
 		return UpgradeResult{}, err

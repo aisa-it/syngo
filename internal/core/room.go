@@ -176,6 +176,9 @@ type CreateRoomRequest struct {
 	// IsDirect - личный чат: приглашения получают is_direct=true в content, по нему
 	// Element показывает комнату приглашенному как личную.
 	IsDirect bool
+	// upgrade - комнату создает /upgrade: политика пространств действует и для
+	// админов (как user_may_create_room в Synapse).
+	upgrade bool
 }
 
 // StateEventRequest — событие начального состояния из initial_state.
@@ -265,6 +268,10 @@ type RoomService struct {
 	// signPDU подписывает PDU своего события ключом сервера; nil - федерация
 	// выключена, PDU не сохраняется.
 	signPDU PDUSigner
+	// spacePolicy - политика создания пространств (nil - без ограничений),
+	// isAdmin - обход ее админами в createRoom.
+	spacePolicy *SpacePolicy
+	isAdmin     AdminChecker
 }
 
 // PDUSigner подписывает PDU своего события (объект с hashes) по правилам redaction
@@ -365,6 +372,12 @@ func (s *RoomService) CreateRoom(ctx context.Context, req CreateRoomRequest) (st
 		if !validUserID(invitee) {
 			return "", fmt.Errorf("core: invalid invitee %q: %w", invitee, ErrBadJSON)
 		}
+	}
+
+	// Политика пространств - после остальной валидации запроса, как
+	// user_may_create_room в Synapse.
+	if err := s.checkSpacePolicy(ctx, &req); err != nil {
+		return "", err
 	}
 
 	preset := req.Preset
