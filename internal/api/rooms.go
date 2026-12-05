@@ -457,6 +457,18 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// MSC4140: ?org.matrix.msc4140.delay=<мс> - отложенное событие вместо отправки.
+	if delay, delayed, written := s.requestedDelay(w, r); written {
+		return
+	} else if delayed {
+		s.addDelayedEvent(w, r, core.AddDelayedEventRequest{
+			UserID: session.UserID, DeviceID: session.DeviceID, RoomID: roomID, Type: eventType,
+			Content: content, Delay: delay, TxnID: "send:" + roomID + ":" + eventType + ":" + txnID,
+		})
+
+		return
+	}
+
 	eventID, _, err := s.rooms.SendMessage(
 		r.Context(), session.UserID, session.DeviceID, roomID, eventType, txnID, content,
 	)

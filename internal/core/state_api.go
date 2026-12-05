@@ -110,6 +110,49 @@ func (s *RoomService) SendState(
 	return written.EventID, duplicate, nil
 }
 
+// CheckSend - событие можно отправить сейчас: те же проверки, что у SendMessage и
+// SendState (формат, членство, блокировка комнаты, правила авторизации по
+// текущему состоянию), но без записи. Отложенные события (MSC4140) проверяются
+// так при постановке, чтобы не копить то, что все равно не отправится.
+func (s *RoomService) CheckSend(
+	ctx context.Context, sender, roomID, eventType string, stateKey *string, content json.RawMessage,
+) error {
+	if err := validateEvent(eventType, content); err != nil {
+		return err
+	}
+
+	if err := s.requireJoined(ctx, roomID, sender); err != nil {
+		return err
+	}
+
+	if stateKey != nil && eventType == "m.room.create" {
+		return fmt.Errorf("%w: m.room.create cannot be replaced", ErrNotAllowed)
+	}
+
+	if stateKey != nil && eventType == "m.room.canonical_alias" {
+		if err := s.validateCanonicalAlias(ctx, roomID, content); err != nil {
+			return err
+		}
+	}
+
+	var (
+		stateEvents []Event
+		err         error
+	)
+
+	if eventType == "m.room.member" && stateKey != nil {
+		stateEvents, err = s.store.StateEvents(ctx, roomID)
+	} else {
+		stateEvents, err = s.store.AuthStateEvents(ctx, roomID, []string{sender})
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return s.authorizeStateEvent(sender, roomID, eventType, stateKey, content, stateEvents)
+}
+
 // sameJSON - два JSON равны по значению (порядок ключей не важен).
 func sameJSON(a, b []byte) bool {
 	var left, right any

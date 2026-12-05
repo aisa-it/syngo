@@ -110,6 +110,28 @@ func (s *Server) sendState(w http.ResponseWriter, r *http.Request, stateKey stri
 	roomID := roomIDParam(r)
 	eventType := pathParamValue(r, "eventType")
 
+	// MSC4140: ?org.matrix.msc4140.delay=<мс> - отложенное состояние (Element Call
+	// так ставит выход из звонка). Лимит - как у /send (request ratelimiter Synapse).
+	if delay, delayed, written := s.requestedDelay(w, r); written {
+		return
+	} else if delayed {
+		if limiter := s.limiters[limitSend]; limiter != nil {
+			if decision := limiter.Allow(session.UserID); !decision.Allowed {
+				s.writeLimitExceeded(w, r, limitSend, decision.RetryAfter)
+
+				return
+			}
+		}
+
+		key := stateKey
+		s.addDelayedEvent(w, r, core.AddDelayedEventRequest{
+			UserID: session.UserID, DeviceID: session.DeviceID, RoomID: roomID, Type: eventType,
+			StateKey: &key, Content: content, Delay: delay,
+		})
+
+		return
+	}
+
 	// txn id у state-эндпоинта не обязателен. По телу дедуплицируется только
 	// значение, совпадающее с текущим состоянием; A -> B -> A - новое
 	// событие.

@@ -25,6 +25,8 @@ const (
 	limitSend         limitKind = "send"
 	limitMediaUpload  limitKind = "media_upload"
 	limitSync         limitKind = "sync"
+	// limitDelayedEventMgmt - управление отложенными событиями MSC4140.
+	limitDelayedEventMgmt limitKind = "delayed_event_mgmt"
 )
 
 // limiters — набор лимитеров, собранный из конфигурации при старте.
@@ -45,12 +47,13 @@ func newLimiters(cfg config.RateLimit) limiters {
 	out := make(limiters)
 
 	for kind, action := range map[limitKind]config.RateLimitAction{
-		limitLoginIP:      cfg.LoginIP,
-		limitLoginAccount: cfg.LoginAccount,
-		limitRegisterIP:   cfg.RegisterIP,
-		limitSend:         cfg.Send,
-		limitMediaUpload:  cfg.MediaUpload,
-		limitSync:         cfg.Sync,
+		limitLoginIP:          cfg.LoginIP,
+		limitLoginAccount:     cfg.LoginAccount,
+		limitRegisterIP:       cfg.RegisterIP,
+		limitSend:             cfg.Send,
+		limitMediaUpload:      cfg.MediaUpload,
+		limitSync:             cfg.Sync,
+		limitDelayedEventMgmt: cfg.DelayedEventMgmt,
 	} {
 		if limiterCfg := toLimiterConfig(action); limiterCfg.Enabled() {
 			out[kind] = ratelimit.New(limiterCfg)

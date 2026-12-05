@@ -170,6 +170,23 @@ rate_limit:
   send:          { enabled: true, per_second: 0.2,   burst: 10 }
   media_upload:  { enabled: true, per_second: 10,    burst: 50 }
   sync:          { enabled: true, per_second: 2,     burst: 20 }
+  delayed_event_mgmt: { enabled: true, per_second: 1, burst: 5 }  # cancel/restart/send отложенных (rc_delayed_event_mgmt)
+
+# Element Call. Отложенные события MSC4140: клиент ставит событие с задержкой, сервер
+# отправляет его, если клиент не продлил задержку (так звонок завершается за пропавшего
+# участника). 0 - выключены (как в Synapse без max_event_delay_duration); Element Call
+# рекомендует 24h.
+delayed_events:
+  max_event_delay_duration: 0s   # max_event_delay_duration в Synapse
+  max_per_user: 100              # experimental_features.msc4140_max_delayed_events_per_user
+
+# Транспорты MatrixRTC (MSC4143) для GET /_matrix/client/v1/rtc/transports и
+# /unstable/org.matrix.msc4143/rtc/transports - matrix_rtc.transports в Synapse, например:
+#   transports:
+#     - type: livekit
+#       livekit_service_url: https://livekit-jwt.example.org
+matrix_rtc:
+  transports: []
 
 # Федерация (ADR-0007). Без signing_key_file при enabled: true сервис не стартует.
 federation:

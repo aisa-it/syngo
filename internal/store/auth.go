@@ -375,14 +375,21 @@ func (s *AuthStore) RevokeRefresh(ctx context.Context, refreshHash []byte) error
 
 // DeactivateUser помечает учётную запись деактивированной.
 func (s *AuthStore) DeactivateUser(ctx context.Context, userID string) error {
-	const query = `UPDATE users SET deactivated = true WHERE user_id = $1`
+	// Отложенные события (MSC4140) деактивированного не отправляются, как
+	// cancel_all_for_user в Synapse.
+	const query = `WITH deactivated AS (
+		UPDATE users SET deactivated = true WHERE user_id = $1 RETURNING user_id
+	), cancelled AS (
+		DELETE FROM delayed_events WHERE user_id IN (SELECT user_id FROM deactivated) AND NOT is_processed
+	) SELECT count(*) FROM deactivated`
 
-	tag, err := s.db.pool.Exec(ctx, query, userID)
-	if err != nil {
+	var updated int
+
+	if err := s.db.pool.QueryRow(ctx, query, userID).Scan(&updated); err != nil {
 		return fmt.Errorf("store: deactivate user %s: %w", userID, err)
 	}
 
-	if tag.RowsAffected() == 0 {
+	if updated == 0 {
 		return core.ErrNotFound
 	}
 

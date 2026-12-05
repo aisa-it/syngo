@@ -145,6 +145,7 @@ type capabilitiesResponse struct {
 // пароля доступна, если пароли проверяются по локальной базе
 // (Complement TestServerCapabilities).
 func (s *Server) handleCapabilities(w http.ResponseWriter, _ *http.Request) {
+	maxDelay, maxScheduled := s.cfg.DelayedEvents.MaxEventDelayDuration.Std(), s.cfg.DelayedEvents.MaxPerUser
 	// Версия спеки фиксирована core.SpecVersion (v1.11): список не может быть пустым,
 	// поэтому локальный фолбэк не нужен — раньше он был мёртвым присваиванием.
 	writeJSON(w, http.StatusOK, capabilitiesResponse{Capabilities: map[string]any{
@@ -153,13 +154,25 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, _ *http.Request) {
 			"available": map[string]string{"1": "stable", "2": "stable", "3": "stable", "4": "stable", "5": "stable", "6": "stable", "7": "stable", "8": "stable", "9": "stable", "10": "stable", "11": "stable", "12": "stable"},
 		},
 		"m.change_password": map[string]bool{"enabled": s.cfg.Auth.LocalPasswordsEnabled()},
+		// MSC4140: лимиты отложенных событий (Synapse отдает их всегда).
+		"org.matrix.msc4140.delayed_events": map[string]int64{
+			"max_delay_ms": maxDelay.Milliseconds(), "max_scheduled": int64(maxScheduled),
+		},
 	}})
 }
 
 // handleVersions отдаёт список поддерживаемых версий Client-Server API.
 func (s *Server) handleVersions(w http.ResponseWriter, _ *http.Request) {
+	features := core.UnstableFeatures()
+	// MSC4140 (отложенные события) - если включены в конфиге; MSC4143
+	// (транспорты MatrixRTC) - unstable и стабильный эндпоинты есть всегда, как
+	// org.matrix.msc4143.stable в Synapse.
+	features["org.matrix.msc4140"] = s.delayed.Enabled()
+	features["org.matrix.msc4143"] = true
+	features["org.matrix.msc4143.stable"] = true
+
 	writeJSON(w, http.StatusOK, versionsResponse{
 		Versions:         core.SupportedVersions(),
-		UnstableFeatures: core.UnstableFeatures(),
+		UnstableFeatures: features,
 	})
 }

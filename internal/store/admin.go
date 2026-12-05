@@ -470,6 +470,13 @@ func (db *DB) AdminSetUserDeactivated(ctx context.Context, actor, userID string,
 		return core.ErrNotFound
 	}
 
+	// Отложенные события (MSC4140) деактивированного не отправляются.
+	if deactivated {
+		if _, err := tx.Exec(ctx, `DELETE FROM delayed_events WHERE user_id = $1 AND NOT is_processed`, userID); err != nil {
+			return fmt.Errorf("store: admin deactivate: delayed events: %w", err)
+		}
+	}
+
 	action := "activate"
 	details := map[string]any{}
 

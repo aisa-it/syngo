@@ -16,7 +16,8 @@ conformance suite.
   Client-Server API (v1.1 - v1.11): registration and login (password, refresh tokens, UIA),
   rooms, state, redactions, receipts, typing, account data, push rules and pushers, search,
   media (v1 and legacy v3, thumbnails, URL previews), E2EE transport (`/keys/*`, cross-signing,
-  key backup, to-device).
+  key backup, to-device), Element Call support (delayed events MSC4140 and MatrixRTC
+  transports MSC4143).
 - **Sync:** `/sync` with long-poll and simplified sliding sync (MSC4186). The number of SQL
   queries per `/sync` does not grow with the number of rooms; this is enforced by tests.
 - **Federation:** server keys and X-Matrix signatures, server discovery (well-known, SRV,

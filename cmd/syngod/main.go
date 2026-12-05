@@ -148,6 +148,9 @@ func run() error {
 
 	srv := api.New(cfg, db, log)
 
+	// Отправка отложенных событий MSC4140 (если включены в delayed_events).
+	srv.StartDelayedEvents()
+
 	if instanceLock != nil {
 		srv.SetInstanceLock(instanceLock.Held)
 	}
@@ -314,6 +317,12 @@ func run() error {
 
 	if opsSrv != nil {
 		_ = opsSrv.Shutdown(shutdownCtx)
+	}
+
+	// Отложенные события: цикл отправки останавливается до закрытия БД; не
+	// отправленные уйдут после рестарта.
+	if err := srv.CloseDelayedEvents(shutdownCtx); err != nil {
+		log.Warn("delayed events stop", "error", err)
 	}
 
 	// Очереди push: новые не принимаются, текущие запросы прерываются.
