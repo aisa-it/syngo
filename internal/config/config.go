@@ -149,6 +149,10 @@ type Push struct {
 
 // Admin — admin-контур /_syngo/admin/v1 (ADR-0008).
 type Admin struct {
+	// SynapseAPI - Synapse-совместимый Admin API (/_synapse/admin) для токенов
+	// пользователей с флагом админа, как в Synapse (по умолчанию включен; от
+	// admin.enabled не зависит).
+	SynapseAPI bool `yaml:"synapse_api"`
 	// Enabled включает admin API; по умолчанию выключен.
 	Enabled bool `yaml:"enabled"`
 	// TokenTTL — срок жизни admin-токена (access-токена админа).
@@ -634,6 +638,7 @@ func Default() Config {
 			PerRoomLimit:           20,
 		},
 		Admin: Admin{
+			SynapseAPI:     true,
 			Enabled:        false,
 			TokenTTL:       Duration(1 * time.Hour),
 			AuditRetention: Duration(90 * 24 * time.Hour),

@@ -78,6 +78,14 @@ func (s *Server) CloseDelayedEvents(ctx context.Context) error {
 func (s *Server) sendDelayedEvent(ctx context.Context, ev core.DelayedEvent) error {
 	txnID := "delayed:" + ev.DelayID
 
+	// Shadow ban: событие «уходит» без действия (ShadowBanError в _send_event
+	// Synapse), смена своего членства - как обычно.
+	if ev.Type != "m.room.member" {
+		if banned, err := s.db.UserShadowBanned(ctx, ev.UserID); err != nil || banned {
+			return err
+		}
+	}
+
 	if ev.StateKey != nil {
 		eventID, duplicate, err := s.rooms.SendState(ctx, ev.UserID, ev.DeviceID, ev.RoomID, ev.Type, *ev.StateKey, txnID, ev.Content)
 		if err != nil || duplicate {

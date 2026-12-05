@@ -81,6 +81,17 @@ func (s *Server) rateLimit(kind limitKind, keyFn func(*http.Request) (string, bo
 		}
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Свой лимит пользователя (override_ratelimit Admin API) вместо общего.
+			if decision, handled := s.overrideDecision(kind, r); handled {
+				if decision.Allowed {
+					next.ServeHTTP(w, r)
+				} else {
+					s.writeLimitExceeded(w, r, kind, decision.RetryAfter)
+				}
+
+				return
+			}
+
 			key, ok := keyFn(r)
 			if !ok {
 				next.ServeHTTP(w, r)

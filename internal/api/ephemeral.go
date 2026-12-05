@@ -258,7 +258,7 @@ func (s *Server) registerEphemeralRoutes(r chi.Router) {
 		r.Use(s.requireAuth)
 		r.Get("/presence/{userId}/status", s.handlePresence)
 		r.Put("/presence/{userId}/status", s.handlePresence)
-		r.Put("/rooms/{roomId}/typing/{userId}", s.handleTyping)
+		r.With(s.shadowBanned(emptyResponse)).Put("/rooms/{roomId}/typing/{userId}", s.handleTyping)
 		r.Post("/rooms/{roomId}/receipt/{receiptType}/{eventId}", s.handleReceipt)
 		r.Post("/rooms/{roomId}/read_markers", s.handleReadMarkers)
 	})

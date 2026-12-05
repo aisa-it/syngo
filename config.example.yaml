@@ -140,6 +140,10 @@ media:
 admin:
   enabled: false
   token_ttl: 1h    # срок жизни admin-токена (дефолт в config.Default, ADR-0008)
+  # Synapse-совместимый Admin API (/_synapse/admin) для токенов пользователей с
+  # флагом админа - инструменты Synapse (synapse-admin, скрипты) работают как есть.
+  # Не зависит от enabled; изменения пишутся в admin_audit.
+  synapse_api: true
 
 # Удаленные события: в events сразу лежит вырезанный content, оригинал
 # хранится отдельно retention_period (как redaction_retention_period в Synapse), 0 - не хранится.

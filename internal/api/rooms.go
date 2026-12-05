@@ -307,6 +307,12 @@ func (s *Server) handleCreateRoom(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Shadow ban: комната создается, приглашения молча отбрасываются (как в Synapse).
+	if session.ShadowBanned && len(req.Invite) > 0 {
+		s.shadowBanPause(r.Context())
+		req.Invite = nil
+	}
+
 	roomID, err := s.rooms.CreateRoom(r.Context(), core.CreateRoomRequest{
 		Creator:            session.UserID,
 		Name:               req.Name,
@@ -1035,7 +1041,7 @@ func (s *Server) registerRoomRoutes(r chi.Router) {
 
 		r.Route("/rooms/{roomId}", func(r chi.Router) {
 			r.Post("/join", s.handleJoin)
-			r.Post("/invite", s.handleInvite)
+			r.With(s.shadowBanned(emptyResponse)).Post("/invite", s.handleInvite)
 			r.Post("/leave", s.handleLeave)
 			r.Post("/forget", s.handleForget)
 			r.Get("/event/{eventId}", s.handleRoomEvent)
@@ -1052,7 +1058,7 @@ func (s *Server) registerRoomRoutes(r chi.Router) {
 			r.Get("/joined_members", s.handleJoinedMembers)
 			r.Get("/aliases", s.handleRoomAliases)
 			// rc_message в Synapse: лимит по пользователю (ключ — user из сессии).
-			r.With(s.rateLimit(limitSend, userOrIPKey)).Put("/send/{eventType}/{txnId}", s.handleSend)
+			r.With(s.rateLimit(limitSend, userOrIPKey), s.shadowBanned(fakeEventResponse)).Put("/send/{eventType}/{txnId}", s.handleSend)
 
 			// Управление состоянием и модерация.
 			r.Get("/state", s.handleRoomState)
@@ -1069,7 +1075,7 @@ func (s *Server) registerRoomRoutes(r chi.Router) {
 			r.Post("/kick", s.handleKick)
 			r.Post("/ban", s.handleBan)
 			r.Post("/unban", s.handleUnban)
-			r.Put("/redact/{eventId}/{txnId}", s.handleRedact)
+			r.With(s.shadowBanned(fakeEventResponse)).Put("/redact/{eventId}/{txnId}", s.handleRedact)
 		})
 	})
 }

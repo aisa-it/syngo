@@ -537,3 +537,67 @@ func (s *Service) UploadTo(ctx context.Context, userID, mediaID, contentType, fi
 
 	return meta, nil
 }
+
+// Deleter - удаление медиа (store.MediaStore): Admin API Synapse удаляет
+// локальные медиа и чистит кеш чужих.
+type Deleter interface {
+	// DeleteMedia удаляет метаданные и возвращает ключ объекта; ErrNotFound -
+	// если медиа нет.
+	DeleteMedia(ctx context.Context, serverName, mediaID string) (storageKey string, err error)
+	// RemoteMediaIdleSince - кеш чужих медиа, к которому не обращались с before.
+	RemoteMediaIdleSince(ctx context.Context, before time.Time, limit int) ([]Meta, error)
+}
+
+// ErrDeleteUnsupported - хранилище метаданных не умеет удалять.
+var ErrDeleteUnsupported = errors.New("media: delete is not supported by the repository")
+
+// Delete удаляет медиа (метаданные и файл).
+func (s *Service) Delete(ctx context.Context, serverName, mediaID string) error {
+	deleter, ok := s.repo.(Deleter)
+	if !ok {
+		return ErrDeleteUnsupported
+	}
+
+	key, err := deleter.DeleteMedia(ctx, serverName, mediaID)
+	if err != nil {
+		return err
+	}
+
+	if key != "" {
+		if err := s.objects.Delete(ctx, key); err != nil && !errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("media: delete object %s/%s: %w", serverName, mediaID, err)
+		}
+	}
+
+	return nil
+}
+
+// PurgeRemoteCache удаляет кеш чужих медиа, к которому не обращались с before
+// (delete_old_remote_media Synapse); возвращает число удаленных.
+func (s *Service) PurgeRemoteCache(ctx context.Context, before time.Time) (int, error) {
+	deleter, ok := s.repo.(Deleter)
+	if !ok {
+		return 0, ErrDeleteUnsupported
+	}
+
+	deleted := 0
+
+	for {
+		batch, err := deleter.RemoteMediaIdleSince(ctx, before, 500)
+		if err != nil {
+			return deleted, err
+		}
+
+		if len(batch) == 0 {
+			return deleted, nil
+		}
+
+		for i := range batch {
+			if err := s.Delete(ctx, batch[i].ServerName, batch[i].MediaID); err != nil && !errors.Is(err, ErrNotFound) {
+				return deleted, err
+			}
+
+			deleted++
+		}
+	}
+}

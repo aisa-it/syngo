@@ -5,6 +5,55 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.11 - 2026-12-05
+
+Patch release on the Synapse 1.165 baseline: Synapse-compatible admin API.
+
+- **New `/_synapse/admin` API in Synapse 1.165 formats**, so synapse-admin and scripts written
+  for Synapse keep working after the move.
+  - **Access** works as in Synapse: the access token of a user with the admin flag; other
+    users get `403 M_FORBIDDEN` "You are not a server admin".
+  - **Switch:** `admin.synapse_api`, on by default and independent of the own admin contour
+    (`admin.enabled`, `/_syngo/admin`).
+  - **Audit:** every change is written to `admin_audit` on behalf of the admin.
+  - **ADR-0008** has an amendment with the decision and the differences from Synapse.
+- **Users:**
+  - `GET /v2/users` (and v3) with filters, sorting and `next_token`;
+  - `GET`/`PUT /v2/users/{userId}`: creating (201) and changing users, with password,
+    display name, avatar, admin, deactivation, 3PIDs, SSO external IDs and `user_type`;
+  - `POST /v1/deactivate/{userId}` with `erase`;
+  - `POST /v1/users/{userId}/login`: a token on behalf of the user;
+  - `GET /v1/users/{userId}/joined_rooms`;
+  - devices: list, create, rename, delete, `delete_devices`;
+  - `override_ratelimit`: a per-user rate limit, 0/0 removes it;
+  - `shadow_ban`.
+- **Shadow ban as in Synapse.** The user's messages, state, redactions, invites (also in
+  `createRoom`) and typing get successful responses after a 1-10 s delay but do nothing. The
+  user's profile changes are not sent to rooms. Joining and leaving work as usual.
+- **Rooms:**
+  - `GET /v1/rooms` (filters, sorting, pagination), `/v1/rooms/{roomId}` (summary) and
+    `/members`;
+  - `POST /v1/join/{roomIdOrAlias}`;
+  - `POST /v1/rooms/{roomIdOrAlias}/make_room_admin`;
+  - deleting a room:
+    - variants: `DELETE /v1/rooms/{roomId}` (synchronous) and `DELETE /v2/rooms/{roomId}` (a
+      background task with `delete_status` by id and by room);
+    - what deletion does: local members leave; with `new_room_user_id`, they move to a new
+      room with a message and the local aliases move too; block and purge are optional;
+  - `POST /v1/purge_history/{roomId}` with `purge_history_status`.
+- **Media:**
+  - `GET /v1/room/{roomId}/media`;
+  - quarantine and unquarantine;
+  - `DELETE /v1/media/{server}/{mediaId}` for local media;
+  - `POST /v1/purge_media_cache` (cache of other servers' media not accessed since
+    `before_ts`);
+  - `GET /v1/statistics/users/media`.
+- **`GET /v1/server_version`.**
+- **Migration 0051:**
+  - users get `shadow_banned`, `user_type` and `erased`;
+  - new tables `user_threepids` (3PIDs), `ratelimit_override` and `admin_tasks`.
+- **Not supported:** locking users (`locked: true` returns 400) and guest users.
+
 ## v1.165.10 - 2026-12-05
 
 Patch release on the Synapse 1.165 baseline: Element Call support (MSC4140, MSC4143).
