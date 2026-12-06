@@ -99,7 +99,8 @@ func ReviewRecentSignups(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil {
 		return err
 	}
-	for _, user := range users {
+	for i := range users {
+		user := &users[i]
 		if *excludeEmails && len(user.emails) > 0 {
 			continue
 		}
@@ -109,7 +110,7 @@ func ReviewRecentSignups(ctx context.Context, args []string, stdout, stderr io.W
 			}
 			continue
 		}
-		if err := printRecentUser(stdout, user); err != nil {
+		if err := printRecentUser(stdout, *user); err != nil {
 			return err
 		}
 	}

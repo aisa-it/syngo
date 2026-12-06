@@ -63,7 +63,7 @@ func Run(ctx context.Context, invokedAs string, args []string, stdin *os.File, s
 func runCommand(ctx context.Context, command string, args []string, stdin *os.File, stdout, stderr io.Writer, now time.Time) error {
 	switch command {
 	case "register-user", "register_new_matrix_user":
-		return RegisterNewMatrixUser(args, stdin, stdout, stderr)
+		return RegisterNewMatrixUser(ctx, args, stdin, stdout, stderr)
 	case "hash-password", "hash_password":
 		return HashPassword(args, stdin, stdout, stderr)
 	case "generate-signing-key", "generate_signing_key":

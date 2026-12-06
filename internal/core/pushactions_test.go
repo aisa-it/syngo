@@ -301,11 +301,15 @@ func TestPushActionsServiceBatchInvite(t *testing.T) {
 	carol, remote := "@carol:test", "@remote:example.org"
 	st.LocalUsers[carol] = true
 	st.Events = append(st.Events,
-		core.Event{EventID: "$invite", RoomID: pushRoom, Type: "m.room.member", Sender: alice,
-			StateKey: &carol, StreamOrdering: 13, Content: json.RawMessage(`{"membership":"invite"}`)},
+		core.Event{
+			EventID: "$invite", RoomID: pushRoom, Type: "m.room.member", Sender: alice,
+			StateKey: &carol, StreamOrdering: 13, Content: json.RawMessage(`{"membership":"invite"}`),
+		},
 		pushMsg("$after-invite", alice, 14, `{"msgtype":"m.text","body":"not for invitee"}`),
-		core.Event{EventID: "$remote-invite", RoomID: pushRoom, Type: "m.room.member", Sender: alice,
-			StateKey: &remote, StreamOrdering: 15, Content: json.RawMessage(`{"membership":"invite"}`)},
+		core.Event{
+			EventID: "$remote-invite", RoomID: pushRoom, Type: "m.room.member", Sender: alice,
+			StateKey: &remote, StreamOrdering: 15, Content: json.RawMessage(`{"membership":"invite"}`),
+		},
 	)
 
 	svc := core.NewPushActionsService(st, core.PushActionsOptions{})

@@ -34,7 +34,7 @@ func PromptPassword(in *os.File, buffered *bufio.Reader, out io.Writer, confirm 
 		if err != nil && !errors.Is(err, io.EOF) {
 			return "", err
 		}
-		if len(line) == 0 && errors.Is(err, io.EOF) {
+		if line == "" && errors.Is(err, io.EOF) {
 			return "", errors.New("password is required on stdin")
 		}
 

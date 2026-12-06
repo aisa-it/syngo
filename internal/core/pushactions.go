@@ -992,8 +992,9 @@ func (s *PushActionsService) addInviteRecipients(ctx context.Context, events []E
 	invitedByRoom := map[string]map[string]bool{}
 	userSet := map[string]bool{}
 
-	for _, ev := range events {
-		for _, userID := range pushInvitee(ev) {
+	for i := range events {
+		ev := &events[i]
+		for _, userID := range pushInvitee(*ev) {
 			if invitedByRoom[ev.RoomID] == nil {
 				invitedByRoom[ev.RoomID] = map[string]bool{}
 			}

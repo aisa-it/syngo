@@ -23,9 +23,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	synconfig "github.com/aisa-it/syngo/internal/config"
 	"github.com/aisa-it/syngo/internal/synapseutil"
-	"golang.org/x/term"
 )
 
 const defaultServerURL = "http://localhost:8008"
@@ -40,7 +41,7 @@ func (s *stringList) Set(value string) error {
 	return nil
 }
 
-func RegisterNewMatrixUser(args []string, stdin *os.File, stdout, stderr io.Writer) error {
+func RegisterNewMatrixUser(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("register_new_matrix_user", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -177,7 +178,7 @@ func RegisterNewMatrixUser(args []string, stdin *os.File, stdout, stderr io.Writ
 		}
 	}
 
-	serverURL := defaultServerURL
+	var serverURL string
 	if fs.NArg() == 1 {
 		serverURL = fs.Arg(0)
 	} else {
@@ -188,7 +189,7 @@ func RegisterNewMatrixUser(args []string, stdin *os.File, stdout, stderr io.Writ
 		}
 	}
 
-	return requestRegistration(context.Background(), http.DefaultClient, serverURL, sharedSecret, *user, newPassword, isAdmin, *existsOK, stdout)
+	return requestRegistration(ctx, http.DefaultClient, serverURL, sharedSecret, *user, newPassword, isAdmin, *existsOK, stdout)
 }
 
 func secretFromConfig(cfg map[string]any) (string, error) {

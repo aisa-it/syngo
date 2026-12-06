@@ -14,10 +14,11 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/aisa-it/syngo/internal/auth"
-	"github.com/aisa-it/syngo/internal/synapseutil"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/aisa-it/syngo/internal/auth"
+	"github.com/aisa-it/syngo/internal/synapseutil"
 )
 
 func HashPassword(args []string, stdin *os.File, stdout, stderr io.Writer) error {

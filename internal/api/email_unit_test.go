@@ -88,8 +88,10 @@ func TestEmailRoomNameAndMessageUnit(t *testing.T) {
 	}
 
 	srv := &Server{}
-	notification := &store.EmailNotification{Type: "m.room.message", Sender: "@a:test", OriginTS: 1,
-		Content: json.RawMessage(`{"msgtype":"m.text","body":"hello"}`)}
+	notification := &store.EmailNotification{
+		Type: "m.room.message", Sender: "@a:test", OriginTS: 1,
+		Content: json.RawMessage(`{"msgtype":"m.text","body":"hello"}`),
+	}
 	line, ok := srv.emailMessageText(room, notification)
 	if !ok || !strings.Contains(line, "Alice") || !strings.Contains(line, "hello") {
 		t.Fatalf("message = %q %v", line, ok)
@@ -115,13 +117,17 @@ func TestEmailSummaryAndBodyUnit(t *testing.T) {
 	room := &emailRoom{id: "!r:test", state: store.EmailRoomState{Name: "Room", Members: []store.EmailRoomMember{
 		{UserID: "@a:test", Membership: "join", DisplayName: "Alice"},
 	}}}
-	room.notifs = []*store.EmailNotification{{Type: "m.room.message", Sender: "@a:test", ReceivedTS: 2,
-		Content: json.RawMessage(`{"msgtype":"m.text","body":"hello"}`)}}
+	room.notifs = []*store.EmailNotification{{
+		Type: "m.room.message", Sender: "@a:test", ReceivedTS: 2,
+		Content: json.RawMessage(`{"msgtype":"m.text","body":"hello"}`),
+	}}
 	if got := srv.emailSummarySingleRoom(room, userID); !strings.Contains(got, "Alice") || !strings.Contains(got, "Room") {
 		t.Fatalf("single summary = %q", got)
 	}
-	room.notifs = append(room.notifs, &store.EmailNotification{Type: "m.room.message", Sender: "@a:test", ReceivedTS: 1,
-		Content: json.RawMessage(`{"msgtype":"m.text","body":"older"}`)})
+	room.notifs = append(room.notifs, &store.EmailNotification{
+		Type: "m.room.message", Sender: "@a:test", ReceivedTS: 1,
+		Content: json.RawMessage(`{"msgtype":"m.text","body":"older"}`),
+	})
 	if got := srv.emailSummarySingleRoom(room, userID); !strings.Contains(got, "messages") {
 		t.Fatalf("multiple summary = %q", got)
 	}
@@ -137,8 +143,10 @@ func TestEmailSummaryAndBodyUnit(t *testing.T) {
 		{UserID: invitee, Membership: "invite"}, {UserID: "@a:test", Membership: "join", DisplayName: "Alice"},
 	}}}
 	stateKey := invitee
-	inviteRoom.notifs = []*store.EmailNotification{{Type: "m.room.member", Sender: "@a:test", StateKey: &stateKey,
-		Content: json.RawMessage(`{"membership":"invite"}`)}}
+	inviteRoom.notifs = []*store.EmailNotification{{
+		Type: "m.room.member", Sender: "@a:test", StateKey: &stateKey,
+		Content: json.RawMessage(`{"membership":"invite"}`),
+	}}
 	if got := srv.emailSummarySingleRoom(inviteRoom, invitee); !strings.Contains(got, "Alice") {
 		t.Fatalf("invite summary = %q", got)
 	}
@@ -156,8 +164,10 @@ func TestEmailSummaryAndBodyUnit(t *testing.T) {
 }
 
 func TestEmailLinksAndUnsubscribeUnit(t *testing.T) {
-	srv := &Server{cfg: config.Config{Server: config.Server{PublicBaseurl: "https://matrix.example"},
-		Email: config.Email{ClientBaseURL: "https://app.example"}}}
+	srv := &Server{cfg: config.Config{
+		Server: config.Server{PublicBaseurl: "https://matrix.example"},
+		Email:  config.Email{ClientBaseURL: "https://app.example"},
+	}}
 	if got := srv.emailLink("!r:test", "$e"); got != "https://app.example/#/room/!r:test/$e" {
 		t.Fatalf("client link = %q", got)
 	}

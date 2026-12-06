@@ -1,6 +1,7 @@
 package admincli
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/json"
@@ -65,7 +66,7 @@ func TestRegisterNewMatrixUser(t *testing.T) {
 	defer server.Close()
 
 	var out, errOut strings.Builder
-	err := RegisterNewMatrixUser([]string{"-k", "shared-secret", "-u", "alice", "-p", "secret-password", "-a", server.URL}, emptyInput(t), &out, &errOut)
+	err := RegisterNewMatrixUser(context.Background(), []string{"-k", "shared-secret", "-u", "alice", "-p", "secret-password", "-a", server.URL}, emptyInput(t), &out, &errOut)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestRegisterExistsOK(t *testing.T) {
 	defer server.Close()
 
 	var out strings.Builder
-	if err := RegisterNewMatrixUser([]string{"-k", "secret", "-u", "alice", "-p", "password", "--no-admin", "--exists-ok", server.URL}, emptyInput(t), &out, &out); err != nil {
+	if err := RegisterNewMatrixUser(context.Background(), []string{"-k", "secret", "-u", "alice", "-p", "password", "--no-admin", "--exists-ok", server.URL}, emptyInput(t), &out, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "User already exists. Skipping.") || strings.Contains(out.String(), "Success!") {
@@ -121,13 +122,13 @@ func TestRegisterConfigAndPasswordFile(t *testing.T) {
 	}
 
 	var out strings.Builder
-	if err := RegisterNewMatrixUser([]string{"-c", configPath, "--password-file", passwordPath, "-u", "bob", "--no-admin"}, emptyInput(t), &out, &out); err != nil {
+	if err := RegisterNewMatrixUser(context.Background(), []string{"-c", configPath, "--password-file", passwordPath, "-u", "bob", "--no-admin"}, emptyInput(t), &out, &out); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestRegisterRejectsUserType(t *testing.T) {
-	err := RegisterNewMatrixUser([]string{"-k", "secret", "-u", "bot", "-p", "password", "-a", "-t", "bot"}, emptyInput(t), &strings.Builder{}, &strings.Builder{})
+	err := RegisterNewMatrixUser(context.Background(), []string{"-k", "secret", "-u", "bot", "-p", "password", "-a", "-t", "bot"}, emptyInput(t), &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Fatalf("error = %v", err)
 	}

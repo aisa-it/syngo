@@ -315,6 +315,12 @@ func (s *Server) handleThreepidSubmitToken(w http.ResponseWriter, r *http.Reques
 	}
 
 	if nextLink != "" {
+		// Повторная проверка защищает и старые записи, созданные до смены whitelist.
+		if !s.validNextLink(nextLink) {
+			writeHTML(w, http.StatusBadRequest, "<html><body><p>The request failed: invalid next_link.</p></body></html>")
+			return
+		}
+		// #nosec G710 -- http(s) и настроенный domain whitelist проверены выше.
 		http.Redirect(w, r, nextLink, http.StatusFound)
 
 		return

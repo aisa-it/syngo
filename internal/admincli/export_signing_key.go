@@ -31,14 +31,14 @@ func ExportSigningKey(args []string, stdin io.Reader, stdout io.Writer, now time
 		case arg == "-x":
 			forConfig = true
 		case arg == "--expiry-ts":
-			i++
-			if i >= len(args) {
+			if i+1 >= len(args) {
 				return errors.New("--expiry-ts requires milliseconds")
 			}
-			value, err := strconv.ParseInt(args[i], 10, 64)
+			value, err := strconv.ParseInt(args[i+1], 10, 64) // #nosec G602 -- i+1 проверен непосредственно выше.
 			if err != nil {
 				return fmt.Errorf("invalid --expiry-ts: %w", err)
 			}
+			i++
 			expiry = value
 		case strings.HasPrefix(arg, "--expiry-ts="):
 			value, err := strconv.ParseInt(strings.TrimPrefix(arg, "--expiry-ts="), 10, 64)
