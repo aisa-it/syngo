@@ -40,6 +40,17 @@ FROM (
     ORDER BY e.user_id, e.auth_provider, e.external_id
 ) t;
 
+-- 3PID пользователей (email, телефон): вход по email и адрес email-пушеров
+-- после переезда. Привязки на сервере идентификации (user_threepid_id_server) не
+-- переносятся: сервера идентификации у SYNGO нет.
+SELECT row_to_json(t)::text
+FROM (
+    SELECT 'user_threepid' AS kind, p.user_id, p.medium, p.address, p.validated_at, p.added_at
+    FROM user_threepids p
+    JOIN users u ON u.name = p.user_id
+    ORDER BY p.user_id, p.medium, p.address
+) t;
+
 -- Комнаты.
 SELECT row_to_json(t)::text
 FROM (
@@ -315,6 +326,7 @@ FROM (
                'filters', (SELECT count(*) FROM user_filters f WHERE f.full_user_id = u.name),
                'to_device', (SELECT count(*) FROM device_inbox i WHERE i.user_id = u.name),
                'external_ids', (SELECT count(*) FROM user_external_ids e WHERE e.user_id = u.name),
+               'threepids', (SELECT count(*) FROM user_threepids p WHERE p.user_id = u.name),
                'receipts', (SELECT count(*) FROM receipts_linearized r WHERE r.user_id = u.name
                                 AND r.receipt_type IN ('m.read', 'm.read.private'))
            ) AS stats

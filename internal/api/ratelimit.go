@@ -27,6 +27,8 @@ const (
 	limitSync         limitKind = "sync"
 	// limitDelayedEventMgmt - управление отложенными событиями MSC4140.
 	limitDelayedEventMgmt limitKind = "delayed_event_mgmt"
+	// limitRequestToken - запросы validation email по canonical address.
+	limitRequestToken limitKind = "request_token"
 )
 
 // limiters — набор лимитеров, собранный из конфигурации при старте.
@@ -54,6 +56,7 @@ func newLimiters(cfg config.RateLimit) limiters {
 		limitMediaUpload:      cfg.MediaUpload,
 		limitSync:             cfg.Sync,
 		limitDelayedEventMgmt: cfg.DelayedEventMgmt,
+		limitRequestToken:     cfg.RequestToken,
 	} {
 		if limiterCfg := toLimiterConfig(action); limiterCfg.Enabled() {
 			out[kind] = ratelimit.New(limiterCfg)

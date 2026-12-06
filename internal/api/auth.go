@@ -253,9 +253,14 @@ type loginRequest struct {
 	Refresh    bool   `json:"refresh_token"`
 	InitialDM  string `json:"initial_device_display_name"`
 	Identifier *struct {
-		Type string `json:"type"`
-		User string `json:"user"`
+		Type    string `json:"type"`
+		User    string `json:"user"`
+		Medium  string `json:"medium"`
+		Address string `json:"address"`
 	} `json:"identifier"`
+	// Medium, Address - устаревший вход по 3PID без identifier.
+	Medium  string `json:"medium"`
+	Address string `json:"address"`
 }
 
 // loginResponse — тело успешного POST /login.
@@ -443,15 +448,38 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	identifier := req.User
+
+	// Вход по email (m.id.thirdparty, устаревшие medium/address): адрес - к
+	// владельцу из user_threepids, дальше - обычная проверка пароля. Нет
+	// владельца - как неверный пароль (Synapse: 403 M_FORBIDDEN).
+	medium, address := req.Medium, req.Address
+
 	if req.Identifier != nil {
-		// Поддерживаем только m.id.user: остальные типы (3pid, phone) вне скоупа.
-		if req.Identifier.Type != "" && req.Identifier.Type != "m.id.user" {
+		switch req.Identifier.Type {
+		case "", "m.id.user":
+			identifier = req.Identifier.User
+		case "m.id.thirdparty":
+			medium, address = req.Identifier.Medium, req.Identifier.Address
+		default:
+			s.writeAuthError(w, core.ErrUnsupportedLogin)
+
+			return
+		}
+	}
+
+	if medium != "" {
+		if medium != "email" {
 			s.writeAuthError(w, core.ErrUnsupportedLogin)
 
 			return
 		}
 
-		identifier = req.Identifier.User
+		identifier = s.threepidLoginUser(r.Context(), medium, address)
+		if identifier == "" {
+			writeMatrixError(w, http.StatusForbidden, ErrCodeForbidden, "Invalid username or password")
+
+			return
+		}
 	}
 
 	// rc_login.account в Synapse: ведро расходуется только неудачными попытками,

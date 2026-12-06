@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	netmail "net/mail"
 	"net/netip"
 	"os"
 	"strings"
@@ -50,6 +51,8 @@ const (
 	EnvRegistrationSharedSecret = "SYNGOD_REGISTRATION_SHARED_SECRET"
 	//nolint:gosec // это имя переменной окружения, а не значение секрета
 	EnvVoIPSecret = "SYNGOD_VOIP_SECRET"
+	//nolint:gosec // это имя переменной окружения, а не значение секрета
+	EnvEmailSMTPPass = "SYNGOD_EMAIL_SMTP_PASS"
 )
 
 // MinSecretLength — минимальная длина секретов (sync.token_secret,
@@ -85,6 +88,43 @@ type Config struct {
 	DelayedEvents DelayedEvents `yaml:"delayed_events"`
 	// MatrixRTC - транспорты звонков MatrixRTC (MSC4143, Element Call).
 	MatrixRTC MatrixRTC `yaml:"matrix_rtc"`
+	// Email - почта: подтверждение адресов (3PID) и уведомления о непрочитанном.
+	Email Email `yaml:"email"`
+}
+
+// Email - отправка писем, ключи - как секция email: Synapse. Почта включена, если
+// задан notif_from (и server.public_baseurl - для ссылок подтверждения).
+type Email struct {
+	SMTPHost string `yaml:"smtp_host"`
+	SMTPPort int    `yaml:"smtp_port"`
+	SMTPUser string `yaml:"smtp_user"`
+	// SMTPPass - пароль SMTP (лучше через SYNGOD_EMAIL_SMTP_PASS).
+	SMTPPass string `yaml:"smtp_pass"`
+	// ForceTLS - TLS с первого байта (SMTPS); RequireTransportSecurity - без
+	// STARTTLS не отправлять; EnableTLS - STARTTLS, если сервер предлагает.
+	ForceTLS                 bool   `yaml:"force_tls"`
+	RequireTransportSecurity bool   `yaml:"require_transport_security"`
+	EnableTLS                bool   `yaml:"enable_tls"`
+	TLSName                  string `yaml:"tlsname"`
+	// NotifFrom - отправитель; %(app)s заменяется на app_name.
+	NotifFrom string `yaml:"notif_from"`
+	AppName   string `yaml:"app_name"`
+	// EnableNotifs - письма о непрочитанном (email-пушеры).
+	EnableNotifs bool `yaml:"enable_notifs"`
+	// ClientBaseURL - адрес веб-клиента для ссылок в письмах (Element Web).
+	ClientBaseURL string `yaml:"client_base_url"`
+	// NotifDelayBeforeMail - сколько уведомление должно оставаться непрочитанным
+	// до письма.
+	NotifDelayBeforeMail Duration `yaml:"notif_delay_before_mail"`
+	// ValidationTokenLifetime - срок ссылки подтверждения адреса.
+	ValidationTokenLifetime Duration `yaml:"validation_token_lifetime"`
+	// Subjects - темы писем (subjects Synapse: message_from_person_in_room и др.).
+	Subjects map[string]string `yaml:"subjects"`
+}
+
+// Enabled - почта настроена.
+func (e Email) Enabled() bool {
+	return strings.TrimSpace(e.NotifFrom) != ""
 }
 
 // DelayedEvents - отложенные события MSC4140: клиент ставит событие с задержкой,
@@ -199,6 +239,12 @@ type Server struct {
 	// из него собирается адрес callback OIDC
 	// <public_baseurl>_synapse/client/oidc/callback. Обязателен при auth.oidc_providers.
 	PublicBaseurl string `yaml:"public_baseurl"`
+	// RequestTokenInhibit3pidErrors скрывает существование зарегистрированного
+	// email при запросе validation token (как request_token_inhibit_3pid_errors).
+	RequestTokenInhibit3pidErrors bool `yaml:"request_token_inhibit_3pid_errors"`
+	// NextLinkDomainWhitelist - необязательный whitelist доменов next_link;
+	// nil разрешает любой http(s)-домен, как Synapse без этой настройки.
+	NextLinkDomainWhitelist []string `yaml:"next_link_domain_whitelist"`
 }
 
 // TrustedProxyPrefixes разбирает server.trusted_proxies. Одиночный
@@ -551,6 +597,8 @@ type RateLimit struct {
 	// DelayedEventMgmt - управление отложенными событиями (cancel, restart,
 	// send, чтение), rc_delayed_event_mgmt в Synapse.
 	DelayedEventMgmt RateLimitAction `yaml:"delayed_event_mgmt"`
+	// RequestToken - запросы писем подтверждения по canonical email.
+	RequestToken RateLimitAction `yaml:"request_token"`
 }
 
 // Actions возвращает лимиты по именам для валидации и логов.
@@ -563,6 +611,7 @@ func (r RateLimit) Actions() map[string]RateLimitAction {
 		"rate_limit.media_upload":       r.MediaUpload,
 		"rate_limit.sync":               r.Sync,
 		"rate_limit.delayed_event_mgmt": r.DelayedEventMgmt,
+		"rate_limit.request_token":      r.RequestToken,
 	}
 }
 
@@ -673,6 +722,10 @@ func Default() Config {
 			FavoritesNames: []string{"Избранное", "Favorites", "Favourites"},
 		},
 		DelayedEvents: DelayedEvents{MaxPerUser: 100},
+		Email: Email{
+			SMTPHost: "localhost", SMTPPort: 25, EnableTLS: true, AppName: "Matrix",
+			NotifDelayBeforeMail: Duration(10 * time.Minute), ValidationTokenLifetime: Duration(time.Hour),
+		},
 		Media: Media{
 			StorageBackend: "local",
 			Directory:      "var/media",
@@ -695,6 +748,8 @@ func Default() Config {
 			// rc_delayed_event_mgmt Synapse: Element Call продлевает задержку каждые
 			// несколько секунд.
 			DelayedEventMgmt: RateLimitAction{Enabled: true, PerSecond: 1, Burst: 5},
+			// После трёх писем на один адрес - не чаще одного запроса за пять минут.
+			RequestToken: RateLimitAction{Enabled: true, PerSecond: 0.003, Burst: 3},
 		},
 		Log: Log{
 			Level:  "info",
@@ -791,6 +846,10 @@ func applyEnv(cfg *Config) {
 		cfg.VoIP.Secret = v
 	}
 
+	if v := os.Getenv(EnvEmailSMTPPass); v != "" {
+		cfg.Email.SMTPPass = v
+	}
+
 	if v := os.Getenv(EnvAuthRegistration); v != "" {
 		cfg.Auth.RegistrationOpen = v == "1" || strings.EqualFold(v, "true")
 	}
@@ -862,6 +921,20 @@ func (c Config) Validate() error {
 
 	if err := validateRTCTransports(c.MatrixRTC.Transports); err != nil {
 		return err
+	}
+
+	if c.Email.Enabled() {
+		if _, err := netmail.ParseAddress(strings.ReplaceAll(c.Email.NotifFrom, "%(app)s", c.Email.AppName)); err != nil {
+			return fmt.Errorf("config: email.notif_from %q: %w", c.Email.NotifFrom, err)
+		}
+
+		if strings.TrimSpace(c.Server.PublicBaseurl) == "" {
+			return errors.New("config: email.notif_from requires server.public_baseurl (links in validation emails)")
+		}
+
+		if c.Email.NotifDelayBeforeMail < 0 || c.Email.ValidationTokenLifetime <= 0 {
+			return errors.New("config: email.notif_delay_before_mail must be >= 0 and validation_token_lifetime > 0")
+		}
 	}
 
 	for i, userID := range c.SpacePolicy.AllowedCreators {

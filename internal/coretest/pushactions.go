@@ -20,6 +20,9 @@ type MemPushActionsStore struct {
 	Events []core.Event
 	// Members - локальные участники комнат с позицией входа.
 	Members map[string][]core.PushRecipient
+	// LocalUsers - активные локальные пользователи для invite-получателей.
+	// nil/отсутствующая запись - пользователь не добавляется.
+	LocalUsers map[string]bool
 	// Rules - сохраненные push-правила пользователей.
 	Rules map[string][]core.PushRule
 	// RoomStates - срез состояния комнат для push-правил.
@@ -51,6 +54,7 @@ type MemPushActionsStore struct {
 func NewMemPushActionsStore() *MemPushActionsStore {
 	return &MemPushActionsStore{
 		Members:    map[string][]core.PushRecipient{},
+		LocalUsers: map[string]bool{},
 		Rules:      map[string][]core.PushRule{},
 		RoomStates: map[string]*core.PushRoomState{},
 		FullyRead:  map[string]map[string][]byte{},
@@ -237,6 +241,22 @@ func (m *MemPushActionsStore) PushRecipients(_ context.Context, roomIDs []string
 		}
 	}
 
+	return out, nil
+}
+
+// PushLocalUsers - активные локальные пользователи из тестового набора.
+func (m *MemPushActionsStore) PushLocalUsers(_ context.Context, userIDs []string) (map[string]bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return nil, m.Err
+	}
+	out := make(map[string]bool, len(userIDs))
+	for _, userID := range userIDs {
+		if m.LocalUsers[userID] {
+			out[userID] = true
+		}
+	}
 	return out, nil
 }
 

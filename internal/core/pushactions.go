@@ -42,6 +42,9 @@ type PushReadUpTo struct {
 type PushRecipient struct {
 	UserID     string
 	JoinStream int64
+	// InviteOnly - локальный приглашённый: участвует только в событии своего
+	// приглашения, не в сообщениях и других событиях комнаты.
+	InviteOnly bool
 }
 
 // PushReadMark - сохраненная отметка прочтения (m.read, m.read.private) с
@@ -86,6 +89,9 @@ type PushActionsStore interface {
 	PushEventsAfter(ctx context.Context, after, upper int64, limit int) ([]Event, error)
 	// PushRecipients - локальные участники комнат с позицией входа.
 	PushRecipients(ctx context.Context, roomIDs []string) (map[string][]PushRecipient, error)
+	// PushLocalUsers оставляет только существующих активных локальных пользователей
+	// (для invite-получателей вне join).
+	PushLocalUsers(ctx context.Context, userIDs []string) (map[string]bool, error)
 	// PushReadMarks - сохраненные отметки прочтения пользователей в комнатах.
 	PushReadMarks(ctx context.Context, roomIDs, userIDs []string) ([]PushReadMark, error)
 	// ApplyPushBatch записывает результат разбора порции одним запросом.
@@ -901,6 +907,12 @@ func (s *PushActionsService) PushTargets(ctx context.Context, ev Event) ([]PushT
 	return targets, nil
 }
 
+// isInviteFor - событие приглашения конкретного пользователя.
+func isInviteFor(ev Event, userID string) bool {
+	invitees := pushInvitee(ev)
+	return len(invitees) == 1 && invitees[0] == userID
+}
+
 // pushInvitee - приглашенный локальный пользователь (push о приглашении).
 func pushInvitee(ev Event) []string {
 	if ev.Type != "m.room.member" || ev.StateKey == nil || *ev.StateKey == "" {
@@ -938,6 +950,10 @@ func (s *PushActionsService) pushBatch(ctx context.Context, events []Event) (Pus
 		return batch, err
 	}
 
+	if err := s.addInviteRecipients(ctx, events, recipients); err != nil {
+		return batch, err
+	}
+
 	userSet := map[string]struct{}{}
 
 	for _, list := range recipients {
@@ -968,6 +984,45 @@ func (s *PushActionsService) pushBatch(ctx context.Context, events []Event) (Pus
 	}
 
 	return buildPushBatch(events, recipients, marks, evaluator.Evaluate), nil
+}
+
+// addInviteRecipients добавляет активных локальных приглашённых к своим invite
+// событиям. Флаг InviteOnly не даёт им получать последующие сообщения комнаты.
+func (s *PushActionsService) addInviteRecipients(ctx context.Context, events []Event, recipients map[string][]PushRecipient) error {
+	invitedByRoom := map[string]map[string]bool{}
+	userSet := map[string]bool{}
+
+	for _, ev := range events {
+		for _, userID := range pushInvitee(ev) {
+			if invitedByRoom[ev.RoomID] == nil {
+				invitedByRoom[ev.RoomID] = map[string]bool{}
+			}
+			invitedByRoom[ev.RoomID][userID] = true
+			userSet[userID] = true
+		}
+	}
+	if len(userSet) == 0 {
+		return nil
+	}
+
+	userIDs := make([]string, 0, len(userSet))
+	for userID := range userSet {
+		userIDs = append(userIDs, userID)
+	}
+	local, err := s.store.PushLocalUsers(ctx, userIDs)
+	if err != nil {
+		return err
+	}
+
+	for roomID, invited := range invitedByRoom {
+		for userID := range invited {
+			if !local[userID] || isRecipient(recipients[roomID], userID) {
+				continue
+			}
+			recipients[roomID] = append(recipients[roomID], PushRecipient{UserID: userID, InviteOnly: true})
+		}
+	}
+	return nil
 }
 
 // readStatesFromMarks - отметки прочтения по ключу пользователь + комната.
@@ -1043,6 +1098,9 @@ func buildPushBatch(
 		}
 
 		for _, r := range recipients[ev.RoomID] {
+			if r.InviteOnly && !isInviteFor(ev, r.UserID) {
+				continue
+			}
 			if r.UserID == ev.Sender || ev.StreamOrdering <= r.JoinStream {
 				continue
 			}

@@ -1,8 +1,13 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+
+	"github.com/aisa-it/syngo/internal/core"
+	"github.com/aisa-it/syngo/internal/store"
 )
 
 // Pushers: проверки и сохранение - в core.PushersService,
@@ -60,6 +65,26 @@ func (s *Server) handleSetPusher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Email-пушер - только на свой подтвержденный адрес (как в Synapse).
+	var probe struct {
+		Kind    *string `json:"kind"`
+		AppID   string  `json:"app_id"`
+		Pushkey string  `json:"pushkey"`
+	}
+
+	if json.Unmarshal(body, &probe) == nil && probe.Kind != nil && *probe.Kind == "email" && s.db != nil {
+		if err := s.emailPusherOwner(r.Context(), session.UserID, probe.Pushkey); err != nil {
+			var reqErr *core.RequestError
+			if errors.As(err, &reqErr) {
+				writeMatrixError(w, http.StatusBadRequest, errCodeThreepidNotFound, reqErr.Message)
+			} else {
+				s.writeRoomError(w, err)
+			}
+
+			return
+		}
+	}
+
 	if err := s.pushersService.Set(r.Context(), session.UserID, session.DeviceID, body); err != nil {
 		if writeRequestError(w, err) {
 			return
@@ -69,6 +94,17 @@ func (s *Server) handleSetPusher(w http.ResponseWriter, r *http.Request) {
 		writeMatrixError(w, http.StatusInternalServerError, ErrCodeUnknown, "Internal server error")
 
 		return
+	}
+
+	// Письма - только о новых уведомлениях (Synapse задает позицию при каждом set).
+	if probe.Kind != nil && *probe.Kind == "email" && s.db != nil {
+		if err := s.db.ResetEmailPusherPosition(r.Context(), store.EmailPusher{
+			UserID: session.UserID, AppID: probe.AppID, Pushkey: probe.Pushkey,
+		}); err != nil {
+			s.writeRoomError(w, err)
+
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{})

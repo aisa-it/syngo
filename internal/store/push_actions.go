@@ -114,6 +114,27 @@ func (db *DB) PushRecipients(ctx context.Context, roomIDs []string) (map[string]
 	return out, rows.Err()
 }
 
+// PushLocalUsers оставляет существующих активных локальных пользователей.
+func (db *DB) PushLocalUsers(ctx context.Context, userIDs []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	rows, err := db.pool.Query(ctx, `SELECT user_id FROM users WHERE user_id = ANY($1) AND NOT deactivated`, userIDs)
+	if err != nil {
+		return nil, fmt.Errorf("store: push local users: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var userID string
+		if err := rows.Scan(&userID); err != nil {
+			return nil, fmt.Errorf("store: scan push local user: %w", err)
+		}
+		out[userID] = true
+	}
+	return out, rows.Err()
+}
+
 // PushReadMarks - отметки прочтения пользователей userIDs в комнатах roomIDs с
 // известной позицией события (один запрос).
 func (db *DB) PushReadMarks(ctx context.Context, roomIDs, userIDs []string) ([]PushReadMark, error) {

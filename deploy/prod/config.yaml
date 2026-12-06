@@ -16,6 +16,10 @@ server:
   # Доверенные прокси - SYNGOD_TRUSTED_PROXIES в .env: адрес TLS-прокси,
   # каким его видит syngod (см. docker-compose.yml). Пример: ["172.18.0.1"].
   trusted_proxies: []
+  # Для email-ссылок задайте внешний HTTPS-адрес, например https://matrix.example.org.
+  public_baseurl: ""
+  # Не раскрывать, зарегистрирован ли email, при запросе validation token.
+  request_token_inhibit_3pid_errors: true
 
 database:
   # DSN - SYNGOD_DATABASE_DSN из .env. Пул: 2-3 соединения на ядро
@@ -33,6 +37,21 @@ media:
   storage_backend: local
   directory: /var/syngo/media
   max_upload_bytes: 52428800
+
+# Почта выключена по умолчанию. Для включения заполните SMTP и notif_from,
+# задайте server.public_baseurl; пароль передаётся через SYNGOD_EMAIL_SMTP_PASS.
+email:
+  smtp_host: localhost
+  smtp_port: 25
+  smtp_user: ""
+  enable_tls: true
+  require_transport_security: true
+  notif_from: ""
+  app_name: Matrix
+  enable_notifs: false
+  client_base_url: ""
+  notif_delay_before_mail: 10m
+  validation_token_lifetime: 1h
 
 log:
   level: info

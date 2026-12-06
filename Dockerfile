@@ -24,6 +24,10 @@ RUN LDFLAGS="-s -w \
         -X github.com/aisa-it/syngo/internal/build.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     && go build -trimpath -ldflags "$LDFLAGS" -o /out/syngod ./cmd/syngod \
     && go build -trimpath -ldflags "$LDFLAGS" -o /out/syngo-migrate ./cmd/migrate \
+    && go build -trimpath -ldflags "$LDFLAGS" -o /out/syngo-admin ./cmd/syngo-admin \
+    && for tool in register_new_matrix_user hash_password generate_signing_key export_signing_key synapse_review_recent_signups; do \
+         ln -s syngo-admin "/out/$tool" || exit 1; \
+       done \
     && mkdir -p /out/var/syngo/media
 
 # --- Образ для Complement -------------------------------------------------
@@ -101,6 +105,9 @@ FROM gcr.io/distroless/static-debian12:nonroot AS prod
 
 COPY --from=build /out/syngod /syngod
 COPY --from=build /out/syngo-migrate /syngo-migrate
+COPY --from=build /out/syngo-admin /usr/local/bin/syngo-admin
+COPY --from=build /out/register_new_matrix_user /out/hash_password /out/generate_signing_key \
+     /out/export_signing_key /out/synapse_review_recent_signups /usr/local/bin/
 COPY LICENSE NOTICE /licenses/
 # Каталог медиа принадлежит nonroot (65532): пустой именованный том docker
 # инициализирует из образа с теми же правами, upload не падает с 500.

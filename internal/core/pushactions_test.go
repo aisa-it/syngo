@@ -291,6 +291,42 @@ func TestPushActionsServicePushTargets(t *testing.T) {
 	}
 }
 
+// Пакетный разбор создаёт действие приглашённому локальному пользователю,
+// но не отправляет ему последующие сообщения и не добавляет remote invite.
+func TestPushActionsServiceBatchInvite(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st := newPushStore()
+	carol, remote := "@carol:test", "@remote:example.org"
+	st.LocalUsers[carol] = true
+	st.Events = append(st.Events,
+		core.Event{EventID: "$invite", RoomID: pushRoom, Type: "m.room.member", Sender: alice,
+			StateKey: &carol, StreamOrdering: 13, Content: json.RawMessage(`{"membership":"invite"}`)},
+		pushMsg("$after-invite", alice, 14, `{"msgtype":"m.text","body":"not for invitee"}`),
+		core.Event{EventID: "$remote-invite", RoomID: pushRoom, Type: "m.room.member", Sender: alice,
+			StateKey: &remote, StreamOrdering: 15, Content: json.RawMessage(`{"membership":"invite"}`)},
+	)
+
+	svc := core.NewPushActionsService(st, core.PushActionsOptions{})
+	if err := svc.CatchUpNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var carolEvents, remoteEvents []string
+	for _, action := range st.Actions {
+		switch action.UserID {
+		case carol:
+			carolEvents = append(carolEvents, action.EventID)
+		case remote:
+			remoteEvents = append(remoteEvents, action.EventID)
+		}
+	}
+	if fmt.Sprint(carolEvents) != "[$invite]" || len(remoteEvents) != 0 {
+		t.Fatalf("carol=%v remote=%v all=%+v", carolEvents, remoteEvents, st.Actions)
+	}
+}
+
 // /notifications: от новых к старым по страницам,
 // only=highlight, поле read по receipts в памяти.
 func TestNotificationsService(t *testing.T) {

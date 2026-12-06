@@ -45,6 +45,7 @@ var verifyQueries = map[string]string{
 	"filters":            `SELECT count(*) FROM user_filters WHERE user_id = $1`,
 	"to_device":          `SELECT count(*) FROM device_inbox WHERE user_id = $1`,
 	"external_ids":       `SELECT count(*) FROM user_external_ids WHERE user_id = $1`,
+	"threepids":          `SELECT count(*) FROM user_threepids WHERE user_id = $1`,
 	"receipts": `SELECT count(*) FROM receipts
 		WHERE user_id = $1 AND receipt_type IN ('m.read', 'm.read.private')`,
 }

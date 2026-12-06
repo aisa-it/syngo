@@ -114,12 +114,15 @@ func loadDumpFixture(t *testing.T, pool *pgxpool.Pool, path string) {
 
 	flush()
 
-	// Фикстуры сняты со старой схемы без user_external_ids и
+	// Фикстуры сняты со старой схемы без user_external_ids, user_threepids и
 	// receipts_linearized; в живом Synapse таблицы есть всегда, export.sql их читает.
 	// DDL - по схеме Synapse.
 	if _, err := pg.Exec(ctx, `CREATE TABLE IF NOT EXISTS synapse.user_external_ids (
 		auth_provider text NOT NULL, external_id text NOT NULL, user_id text NOT NULL,
 		UNIQUE (auth_provider, external_id));
+		CREATE TABLE IF NOT EXISTS synapse.user_threepids (
+		user_id text NOT NULL, medium text NOT NULL, address text NOT NULL,
+		validated_at bigint NOT NULL, added_at bigint NOT NULL, UNIQUE (medium, address));
 		CREATE TABLE IF NOT EXISTS synapse.receipts_linearized (
 		stream_id bigint NOT NULL, room_id text NOT NULL, receipt_type text NOT NULL,
 		user_id text NOT NULL, event_id text NOT NULL, data text NOT NULL, instance_name text,

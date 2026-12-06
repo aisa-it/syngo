@@ -159,8 +159,12 @@ Synapse под uid 991 и наш syngod под uid 10001 не прочитают
 ## Запуск в проде
 
 Продовый образ - distroless nonroot (`Dockerfile`, последняя стадия `prod`: `docker build .`
-собирает именно ее). В образе два бинаря: `/syngod` и `/syngo-migrate`, SQL-миграции встроены
-в оба. Healthcheck образа - `/syngod -healthcheck` (GET `/health/ready`, curl в образе нет).
+собирает именно ее). В образе серверные бинари `/syngod` и `/syngo-migrate`, а также
+общий `/usr/local/bin/syngo-admin` и его Synapse-совместимые symlinks
+(`register_new_matrix_user`, `hash_password`, `generate_signing_key`, `export_signing_key`,
+`synapse_review_recent_signups`). SQL-миграции
+встроены в серверные бинари. Healthcheck образа - `/syngod -healthcheck` (GET `/health/ready`,
+curl в образе нет). Подробно — `docs/synapse-utilities.md`.
 
 Развертывание одной командой с чистой машины (нужны docker и compose v2):
 
@@ -183,8 +187,8 @@ docker compose -f deploy/prod/docker-compose.yml up -d --build --wait
 версию: `SYNGO_IMAGE=registry.example.org/syngo/syngod:<tag>`. TLS-терминатор (nginx/traefik)
 ставится перед `127.0.0.1:8008`. Федерация выключена; как включить - комментарий в compose-файле.
 
-Первый пользователь и администратор (регистрация закрыта) - через общий секрет,
-совместимо с `register_new_matrix_user` из Synapse:
+Первый пользователь и администратор (регистрация закрыта) создаются через общий секрет
+входящей в поставку Go-утилитой `register_new_matrix_user` (Python/Synapse не нужны):
 
 ```bash
 register_new_matrix_user -k "$SYNGOD_REGISTRATION_SHARED_SECRET" -u admin -a http://127.0.0.1:8008
@@ -448,8 +452,16 @@ curl -s -X POST localhost:8008/_matrix/client/v3/logout -H "Authorization: Beare
 одноразовый nonce (60 с), `POST` с `mac = hex(HMAC-SHA1(secret, nonce\0user\0password\0admin|notadmin))`
 создает пользователя (`admin: true` - администратора). Протокол как в Synapse, работает
 `register_new_matrix_user`; без `registration_shared_secret` эндпоинт отвечает `400`.
+Локальная сборка всех операторских утилит: `make admin-tools`. Их CLI, соответствие остальным
+upstream-командам и ограничения описаны в `docs/synapse-utilities.md`.
 
-Не реализовано: реальные UIA-провайдеры (капча, registration token, 3PID),
+Не реализовано: капча и registration token в UIA, SMS/msisdn, identity server и
+восстановление пароля по email. Добавление подтверждённого email (3PID), вход по нему и
+email-уведомления поддерживаются. Настройка — секция `email` в `config.example.yaml`:
+SMTP, `notif_from`, обязательный `server.public_baseurl`; пароль SMTP передаётся через
+`SYNGOD_EMAIL_SMTP_PASS`. `rate_limit.request_token` ограничивает запросы по адресу,
+`server.request_token_inhibit_3pid_errors` скрывает факт регистрации адреса, а
+`server.next_link_domain_whitelist` при необходимости ограничивает redirect-домены.
 ротация refresh-токенов через `/refresh`, rate limiting логина.
 
 ## Rate limiting

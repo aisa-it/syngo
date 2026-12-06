@@ -75,10 +75,13 @@ The version is reported by `syngod -version`, `GET /_matrix/federation/v1/versio
 git clone https://github.com/aisa-it/syngo.git
 cd syngo
 make build        # static binary bin/syngod
+make admin-tools  # one syngo-admin binary + Synapse-compatible symlinks in bin/
 make docker       # image syngo:dev (multi-stage, distroless)
 ```
 
-`make help` lists all targets.
+`make help` lists all targets. See [Synapse-compatible utilities](docs/synapse-utilities.md)
+for user registration, password hashing, signing keys and recent-signup review. Invoke
+`syngo-admin <command>` or use an upstream-compatible symlink name.
 
 ## Run
 
@@ -94,7 +97,7 @@ docker compose -f deploy/prod/docker-compose.yml up -d --build --wait
 The compose file starts PostgreSQL, applies migrations with a one-shot `migrate` container and
 then starts `syngod` on `127.0.0.1:8008`. Put a TLS-terminating reverse proxy in front of it.
 Registration is closed by default; create the first (admin) user with the shared secret,
-compatible with Synapse's `register_new_matrix_user`:
+using the bundled Go implementation of Synapse's `register_new_matrix_user` (no Python required):
 
 ```bash
 register_new_matrix_user -k "$SYNGOD_REGISTRATION_SHARED_SECRET" -u admin -a http://127.0.0.1:8008
@@ -125,6 +128,13 @@ curl -s localhost:8008/_matrix/client/versions
 Values are applied in this order: defaults, YAML file (`-config` or `$SYNGOD_CONFIG`),
 environment variables (`SYNGOD_*`). See `config.example.yaml` and `.env.example` for all
 options. Unknown YAML keys are rejected and the configuration is validated before start.
+
+Email 3PID validation and unread notifications are configured in the `email` section (see
+`config.example.yaml`). Set `server.public_baseurl`, SMTP parameters and `email.notif_from`;
+pass the SMTP password with `SYNGOD_EMAIL_SMTP_PASS`. `rate_limit.request_token` limits mail
+requests per canonical address. `server.request_token_inhibit_3pid_errors` hides whether an
+address is registered, and `server.next_link_domain_whitelist` optionally restricts redirects.
+Email-based password reset, SMS and identity-server binding are not implemented.
 The default environment is `prod`: it requires a real `server_name`, a database DSN and a
 `/sync` token secret of at least 32 characters, and forbids insecure test-only switches.
 
@@ -156,6 +166,7 @@ Load testing against syngo and Synapse is described in `docs/load-testing.md`.
 - `docs/migration-runbook.md`, `docs/migration-rehearsal.md` - migration from Synapse
 - `docs/api-scope.md` - implemented API scope
 - `docs/load-testing.md`, `docs/load-report-2026-11-22.md` - load testing and results
+- `docs/synapse-utilities.md` - operator utility mapping, usage and compatibility limits
 
 ## License and source availability
 

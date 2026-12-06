@@ -21,6 +21,7 @@ import (
 	"github.com/aisa-it/syngo/internal/federation/join"
 	"github.com/aisa-it/syngo/internal/federation/signing"
 	"github.com/aisa-it/syngo/internal/federation/transport"
+	"github.com/aisa-it/syngo/internal/mail"
 	"github.com/aisa-it/syngo/internal/media"
 	"github.com/aisa-it/syngo/internal/pushers"
 	"github.com/aisa-it/syngo/internal/store"
@@ -43,7 +44,14 @@ type Server struct {
 	rlOverrides ratelimitOverrides
 	// shadowBanDelay - задержка ответов shadow ban (nil - 1-10 с, как в Synapse).
 	shadowBanDelay func() time.Duration
-	keys           *core.KeysService
+	// mailer - отправка писем (nil - почта не настроена: email.notif_from).
+	mailer mail.Sender
+	// unsubscribeKey - ключ подписи ссылок отписки от писем (из sync.token_secret).
+	unsubscribeKey []byte
+	// emailStop, emailDone - цикл писем о непрочитанном (StartEmailNotifier).
+	emailStop context.CancelFunc
+	emailDone chan struct{}
+	keys      *core.KeysService
 	// keyBackup и crossSigning - сервисы E2EE поверх хранилища.
 	keyBackup    *core.KeyBackupService
 	crossSigning *core.CrossSigningService
@@ -280,6 +288,8 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 		s.rooms = core.NewRoomService(roomStore, cfg.Matrix.ServerName).WithProfiles(profileStore.Profile).
 			WithSpacePolicy(spacePolicy(cfg.SpacePolicy), userIsAdmin(store.NewAuthStore(db)))
 		s.delayed = s.newDelayedEvents()
+		s.mailer = s.newMailer()
+		s.unsubscribeKey = unsubscribeKey(syncTokenSecret(cfg.Sync.TokenSecret))
 		s.loadRatelimitOverrides(context.Background())
 		s.admin = core.NewAdminService(db, roomStore, s.rooms, core.AdminOptions{
 			ServerName:     cfg.Matrix.ServerName,
@@ -487,6 +497,12 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 	// Возврат от провайдера OIDC - по адресу Synapse.
 	r.Get("/_synapse/client/oidc/callback", s.handleOIDCCallback)
 
+	// Отписка от писем о непрочитанном по ссылке из письма (как в Synapse).
+	if s.db != nil {
+		r.Get(unsubscribePath, s.handleEmailUnsubscribe)
+		r.Post(unsubscribePath, s.handleEmailUnsubscribe)
+	}
+
 	r.Get("/_synapse/admin/v1/register", s.handleSharedSecretNonce)
 	r.With(s.rateLimit(limitRegisterIP, ipKey)).Post("/_synapse/admin/v1/register", s.handleSharedSecretRegister)
 	// Synapse-совместимый Admin API (токен пользователя-админа).
@@ -568,6 +584,8 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 				r.Get("/voip/turnServer", s.handleTurnServer)
 			})
 			s.registerAuthRoutes(r)
+			// 3PID (email): список, подтверждение адреса письмом, добавление, удаление.
+			s.registerThreepidRoutes(r)
 			s.registerRoomRoutes(r)
 			s.registerToDeviceRoutes(r)
 			s.registerKeysRoutes(r)
@@ -583,11 +601,6 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 				r.Use(s.requireAuth)
 				// Лимит по устройству; long-poll выдерживается, а не отклоняется.
 				r.With(s.syncRateLimit).Get("/sync", s.handleSync)
-				// 3PID (почта, телефон) не поддерживаются: список пуст. Element запрашивает
-				// его в настройках, 404 давал ошибку в консоли.
-				r.Get("/account/3pid", func(w http.ResponseWriter, _ *http.Request) {
-					writeJSON(w, http.StatusOK, map[string]any{"threepids": []any{}})
-				})
 				r.Get("/room_keys/version", s.handleGetRoomKeysVersion)
 				r.Post("/room_keys/version", s.handleCreateRoomKeysVersion)
 				r.Get("/room_keys/version/{version}", s.handleGetRoomKeysVersion)
@@ -617,6 +630,9 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 
 		// Отложенные события MSC4140 (Element Call): постановка и управление.
 		s.registerDelayedEventRoutes(r)
+
+		// Ссылка подтверждения email из письма (add_threepid, как в Synapse).
+		r.Get("/unstable/add_threepid/email/submit_token", s.handleThreepidSubmitToken)
 
 		// Транспорты MatrixRTC по unstable-префиксу MSC4143 (Element Call до
 		// стабильного /v1/rtc/transports).

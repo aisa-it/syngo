@@ -104,6 +104,8 @@ func (im *importer) importUserData(ctx context.Context, record *dumpRecord) (han
 		err = im.importToDevice(ctx, record)
 	case "user_external_id":
 		err = im.importExternalID(ctx, record)
+	case "user_threepid":
+		err = im.importThreepid(ctx, record)
 	case "receipt":
 		err = im.importReceipt(ctx, record)
 	}
@@ -123,7 +125,7 @@ func (c *counters) userDataCounter(kind string) *int {
 		"cross_signing_key": &c.CrossSigning, "cross_signing_signature": &c.Signatures,
 		"room_keys_version": &c.RoomKeyVersion, "room_key": &c.RoomKeys, "account_data": &c.AccountData,
 		"push_rule": &c.PushRules, "pusher": &c.Pushers, "filter": &c.Filters, "to_device": &c.ToDevice,
-		"user_external_id": &c.ExternalIDs, "receipt": &c.Receipts,
+		"user_external_id": &c.ExternalIDs, "user_threepid": &c.Threepids, "receipt": &c.Receipts,
 	}[kind]
 }
 
@@ -162,6 +164,23 @@ func (im *importer) importExternalID(ctx context.Context, record *dumpRecord) er
 		INSERT INTO user_external_ids (auth_provider, external_id, user_id) VALUES ($1, $2, $3)
 		ON CONFLICT (auth_provider, external_id) DO UPDATE SET user_id = EXCLUDED.user_id`,
 		record.AuthProvider, record.ExternalID, record.UserID)
+}
+
+// importThreepid переносит 3PID пользователя (user_threepids): вход по email и
+// email-пушеры после переезда. Адрес переносится как есть: Synapse хранит email
+// в нижнем регистре (миграция delta 37 и canonicalise_email при добавлении), поиск
+// в SYNGO так же приводит адрес к нему. Synapse - источник истины до
+// переключения: повтор обновляет владельца и время.
+func (im *importer) importThreepid(ctx context.Context, record *dumpRecord) error {
+	if record.Medium == "" || record.Address == "" {
+		return errors.New("user_threepid без medium/address")
+	}
+
+	return im.exec(ctx, `
+		INSERT INTO user_threepids (user_id, medium, address, validated_at, added_at) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (medium, address) DO UPDATE
+		SET user_id = EXCLUDED.user_id, validated_at = EXCLUDED.validated_at, added_at = EXCLUDED.added_at`,
+		record.UserID, record.Medium, record.Address, record.ValidatedAt, record.AddedAt)
 }
 
 // importReceipt переносит отметку прочтения: без нее досчет
@@ -334,10 +353,10 @@ func (im *importer) printUserData() {
 	c := im.counts
 	fmt.Printf("данные пользователей: devices=%d access_tokens=%d device_keys=%d one_time_keys=%d "+
 		"fallback_keys=%d cross_signing_keys=%d signatures=%d room_keys_versions=%d room_keys=%d "+
-		"account_data=%d push_rules=%d pushers=%d filters=%d to_device=%d external_ids=%d receipts=%d\n",
+		"account_data=%d push_rules=%d pushers=%d filters=%d to_device=%d external_ids=%d threepids=%d receipts=%d\n",
 		c.Devices, c.AccessTokens, c.DeviceKeys, c.OneTimeKeys, c.FallbackKeys, c.CrossSigning,
 		c.Signatures, c.RoomKeyVersion, c.RoomKeys, c.AccountData, c.PushRules, c.Pushers, c.Filters, c.ToDevice,
-		c.ExternalIDs, c.Receipts)
+		c.ExternalIDs, c.Threepids, c.Receipts)
 
 	if c.LockedAsDeactivated > 0 || c.Suspended > 0 || c.ShadowBanned > 0 {
 		fmt.Printf("флаги без аналога в SYNGO: locked -> deactivated %d, suspended %d, shadow_banned %d "+

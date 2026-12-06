@@ -2,6 +2,7 @@
 MODULE  ?= github.com/aisa-it/syngo
 BIN     ?= bin/syngod
 PKG     ?= ./...
+ADMIN_TOOL_ALIASES := register_new_matrix_user hash_password generate_signing_key export_signing_key synapse_review_recent_signups
 
 # Проект на Go 1.27: инструменты (golangci-lint, govulncheck, …) должны собираться
 # тем же тулчейном, иначе линтер отказывается анализировать проект, а govulncheck
@@ -36,6 +37,14 @@ help: ## список целей
 .PHONY: build
 build: ## собрать бинарь в bin/syngod
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/syngod
+
+.PHONY: admin-tools
+admin-tools: ## собрать syngo-admin и upstream-совместимые symlinks в bin/
+	@mkdir -p bin
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/syngo-admin ./cmd/syngo-admin
+	@for tool in $(ADMIN_TOOL_ALIASES); do \
+		ln -sfn syngo-admin "bin/$$tool" || exit; \
+	done
 
 .PHONY: run
 run: ## запустить сервис локально (dev, server_name localhost, регистрация открыта, секрет токенов случайный)

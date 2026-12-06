@@ -34,6 +34,42 @@ Confirmed derived portions use upstream commit:
   internal/state/synapse_diff_test.go         tests/state/test_v2.py
   internal/state/synapse_units_test.go        tests/state/test_v2.py
 
+SYNGO's Synapse-compatible operator utilities additionally adapt the CLI and
+behaviour of these upstream sources at the same pinned commit:
+
+  SYNGO command source                       Upstream source
+  -----------------------------------------  ----------------------------------------
+  internal/admincli/register_new_matrix_user.go  synapse/_scripts/register_new_matrix_user.py
+  internal/admincli/hash_password.go            synapse/_scripts/hash_password.py
+  internal/admincli/generate_signing_key.go     synapse/_scripts/generate_signing_key.py
+  internal/admincli/export_signing_key.go       synapse/_scripts/export_signing_key.py
+  internal/admincli/review_recent_signups.go    synapse/_scripts/review_recent_signups.py
+
+The upstream utility sources carry AGPL-3.0-or-later notices and, where stated,
+the following additional copyrights:
+  register_new_matrix_user.py: Copyright 2021-22 The Matrix.org Foundation C.I.C.;
+    Copyright 2015, 2016 OpenMarket Ltd; Copyright (C) 2023 New Vector, Ltd.
+  review_recent_signups.py: Copyright 2021 The Matrix.org Foundation C.I.C.;
+    Copyright (C) 2023 New Vector, Ltd.
+  generate_signing_key.py and export_signing_key.py:
+    Copyright 2019 The Matrix.org Foundation C.I.C.;
+    Copyright (C) 2023 New Vector, Ltd.
+
+Email and 3PID support adapts these additional upstream sources at the same pin:
+
+  SYNGO source                           Upstream source
+  -------------------------------------  ----------------------------------
+  internal/api/email_notifier.go         synapse/push/emailpusher.py, push/mailer.py
+  internal/api/threepid.go               synapse/rest/client/account.py
+  internal/store/email_pusher.go         Synapse email pusher storage behaviour
+  internal/store/threepid.go             Synapse 3PID account/storage behaviour
+
+The emailpusher.py and mailer.py sources carry Copyright 2016 OpenMarket Ltd
+and Copyright (C) 2023 New Vector, Ltd. account.py additionally carries
+Copyright 2017 Vector Creations Ltd and Copyright 2015, 2016 OpenMarket Ltd.
+They are licensed under AGPL-3.0-or-later and preserve their historical
+Apache-2.0 notices. The Go adaptations are dated 2026-12-06.
+
 The cited upstream files carry this notice:
   Copyright (C) 2023 New Vector, Ltd
   Licensed under the GNU Affero General Public License, version 3 or
@@ -44,7 +80,7 @@ Version 2.0, and include modifications made by New Vector Limited. The
 current derived portions, including subsequent upstream modifications,
 are distributed under AGPL-3.0-or-later, not solely under Apache-2.0.
 
-The Go ports and modifications by SYNGO contributors are dated 2026-11-27.
+The Go ports, CLI adaptations and modifications by SYNGO contributors are dated 2026-11-27.
 Source-file headers identify the corresponding upstream files. Preserve these
 notices when copying or modifying those files, and update this NOTICE when
 adding further derived material.

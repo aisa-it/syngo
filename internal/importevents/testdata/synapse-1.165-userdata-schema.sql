@@ -183,6 +183,17 @@ CREATE TABLE synapse_fixture.user_external_ids (
     UNIQUE (auth_provider, external_id)
 );
 
+-- user_threepids: в pg_dump фикстуры таблицы не было, DDL - по схеме Synapse
+-- (full_schemas/72: уникальность medium+address).
+CREATE TABLE synapse_fixture.user_threepids (
+    user_id text NOT NULL,
+    medium text NOT NULL,
+    address text NOT NULL,
+    validated_at bigint NOT NULL,
+    added_at bigint NOT NULL,
+    UNIQUE (medium, address)
+);
+
 -- receipts_linearized: в pg_dump фикстуры таблицы не было, DDL - по схеме
 -- Synapse (main/delta 72: event_stream_ordering, thread_id; уникальность отметки на
 -- комнату, тип, пользователя и тред).

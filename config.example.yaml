@@ -28,6 +28,10 @@ server:
   # Внешний адрес сервера (public_baseurl Synapse). Обязателен при auth.oidc_providers:
   # callback OIDC - <public_baseurl>_synapse/client/oidc/callback (как в Synapse).
   public_baseurl: ""
+  # Скрыть существование зарегистрированного email при запросе validation token.
+  request_token_inhibit_3pid_errors: false
+  # Необязательный whitelist доменов next_link (null = любой http(s)-домен).
+  # next_link_domain_whitelist: [app.example.org]
 
 matrix:
   # Имя сервера: только hostname, без схемы и порта. Обязательно, дефолта нет;
@@ -167,6 +171,26 @@ voip:
   secret: ""          # static-auth-secret coturn (SYNGOD_VOIP_SECRET)
   ttl: 1h
 
+# Почта: подтверждение email (3PID) и уведомления о непрочитанном.
+# Почта выключена, пока notif_from пуст. Для ссылок подтверждения обязателен
+# server.public_baseurl. SMTP-пароль лучше передать через SYNGOD_EMAIL_SMTP_PASS.
+email:
+  smtp_host: localhost
+  smtp_port: 25
+  smtp_user: ""
+  # smtp_pass: ""                 # не храните пароль в репозитории
+  force_tls: false                 # TLS с первого байта (SMTPS, обычно порт 465)
+  require_transport_security: false # true = не отправлять без STARTTLS/TLS
+  enable_tls: true                 # STARTTLS, если сервер предлагает
+  tlsname: ""                     # имя сертификата; пусто = smtp_host
+  notif_from: ""                  # например "%(app)s <noreply@example.org>"
+  app_name: Matrix
+  enable_notifs: false             # письма о непрочитанном (email-пушеры)
+  client_base_url: ""             # Element Web для ссылок; пусто = matrix.to
+  notif_delay_before_mail: 10m
+  validation_token_lifetime: 1h
+  subjects: {}                     # необязательные переопределения тем Synapse
+
 rate_limit:
   login_ip:      { enabled: true, per_second: 0.003, burst: 5 }
   login_account: { enabled: true, per_second: 0.003, burst: 5 }
@@ -175,6 +199,7 @@ rate_limit:
   media_upload:  { enabled: true, per_second: 10,    burst: 50 }
   sync:          { enabled: true, per_second: 2,     burst: 20 }
   delayed_event_mgmt: { enabled: true, per_second: 1, burst: 5 }  # cancel/restart/send отложенных (rc_delayed_event_mgmt)
+  request_token: { enabled: true, per_second: 0.003, burst: 3 }    # письма подтверждения на один canonical email
 
 # Element Call. Отложенные события MSC4140: клиент ставит событие с задержкой, сервер
 # отправляет его, если клиент не продлил задержку (так звонок завершается за пропавшего

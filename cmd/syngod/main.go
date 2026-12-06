@@ -151,6 +151,9 @@ func run() error {
 	// Отправка отложенных событий MSC4140 (если включены в delayed_events).
 	srv.StartDelayedEvents()
 
+	// Письма о непрочитанном (email.enable_notifs): проверка раз в минуту.
+	srv.StartEmailNotifier(time.Minute)
+
 	if instanceLock != nil {
 		srv.SetInstanceLock(instanceLock.Held)
 	}
@@ -323,6 +326,10 @@ func run() error {
 	// отправленные уйдут после рестарта.
 	if err := srv.CloseDelayedEvents(shutdownCtx); err != nil {
 		log.Warn("delayed events stop", "error", err)
+	}
+
+	if err := srv.CloseEmailNotifier(shutdownCtx); err != nil {
+		log.Warn("email notifier stop", "error", err)
 	}
 
 	// Очереди push: новые не принимаются, текущие запросы прерываются.

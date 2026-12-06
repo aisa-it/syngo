@@ -33,6 +33,9 @@ jobs:
         run: make build GOTOOLCHAIN=local
       - name: docker build (prod)
         run: docker build --target prod --build-arg VERSION=${GITHUB_SHA::7} --build-arg COMMIT=${GITHUB_SHA::7} -t syngo:ci .
+      - name: admin utility symlink smoke
+        # Проверяем, что distroless сохраняет symlink и argv[0]-dispatch работает.
+        run: docker run --rm --entrypoint /usr/local/bin/register_new_matrix_user syngo:ci --help
 
   lint:
     name: lint

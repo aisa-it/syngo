@@ -18,7 +18,7 @@ func TestCountUserDataKinds(t *testing.T) {
 	for _, kind := range []string{
 		"device", "access_token", "device_keys", "one_time_key", "fallback_key", "cross_signing_key",
 		"cross_signing_signature", "room_keys_version", "room_key", "account_data", "push_rule",
-		"pusher", "filter", "to_device", "user_external_id", "receipt", "user_stats", "unknown",
+		"pusher", "filter", "to_device", "user_external_id", "user_threepid", "receipt", "user_stats", "unknown",
 	} {
 		countRecord(&counts, &dumpRecord{Kind: kind, UserID: "@a:test.local"}, "test.local")
 	}
@@ -26,7 +26,7 @@ func TestCountUserDataKinds(t *testing.T) {
 	want := counters{
 		Devices: 1, AccessTokens: 1, DeviceKeys: 1, OneTimeKeys: 1, FallbackKeys: 1, CrossSigning: 1,
 		Signatures: 1, RoomKeyVersion: 1, RoomKeys: 1, AccountData: 1, PushRules: 1, Pushers: 1,
-		Filters: 1, ToDevice: 1, ExternalIDs: 1, Receipts: 1, Skipped: 1,
+		Filters: 1, ToDevice: 1, ExternalIDs: 1, Threepids: 1, Receipts: 1, Skipped: 1,
 	}
 
 	if !reflect.DeepEqual(counts, want) {
@@ -56,6 +56,7 @@ func TestUserDataRejectsBrokenRecords(t *testing.T) {
 		"to-device без типа":       {Kind: "to_device", UserID: "@a:t", DeviceID: "D", Message: json.RawMessage(`{}`)},
 		"to-device не JSON-объект": {Kind: "to_device", UserID: "@a:t", DeviceID: "D", Message: json.RawMessage(`1`)},
 		"external id без subject":  {Kind: "user_external_id", UserID: "@a:t", AuthProvider: "oidc"},
+		"3PID без адреса":          {Kind: "user_threepid", UserID: "@a:t", Medium: "email"},
 		"receipt без события":      {Kind: "receipt", UserID: "@a:t", RoomID: "!r:t", ReceiptType: "m.read"},
 	}
 

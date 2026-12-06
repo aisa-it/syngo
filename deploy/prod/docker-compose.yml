@@ -81,6 +81,7 @@ services:
       # при закрытой регистрации (register_new_matrix_user или smoke.sh).
       SYNGOD_REGISTRATION_SHARED_SECRET: ${SYNGOD_REGISTRATION_SHARED_SECRET:-}
       SYNGOD_AUTH_REGISTRATION: ${SYNGOD_AUTH_REGISTRATION:-false}
+      SYNGOD_EMAIL_SMTP_PASS: ${SYNGOD_EMAIL_SMTP_PASS:-}
       SYNGOD_MEDIA_DIRECTORY: /var/syngo/media
       SYNGOD_LOG_FORMAT: json
       # Доверенные прокси: только от них X-Forwarded-For/X-Real-IP дают IP

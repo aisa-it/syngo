@@ -5,8 +5,21 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
-## v1.165.11 - 2026-12-05
+## Unreleased
 
+- Added email 3PID validation, login by email, unread notification mail and signed unsubscribe links.
+  SMTP is configured in the `email` section; per-address request-token limits and optional
+  3PID error inhibition protect the public endpoint. Email-based password reset, SMS and
+  identity-server binding remain unsupported.
+- Fixed batch push processing for invited local users so invitation notifications are recorded
+  and emailed without subscribing the invitee to later room messages.
+- Added a single `syngo-admin` binary with subcommands for user registration, password hashing,
+  signing keys and recent-signup review. `make admin-tools` also creates the upstream-compatible
+  symlinks `register_new_matrix_user`, `hash_password`, `generate_signing_key`,
+  `export_signing_key` and `synapse_review_recent_signups`. The binary and links are included
+  in the production image. See `docs/synapse-utilities.md` for the compatibility matrix.
+
+## v1.165.11 - 2026-12-05
 Patch release on the Synapse 1.165 baseline: Synapse-compatible admin API.
 
 - **New `/_synapse/admin` API in Synapse 1.165 formats**, so synapse-admin and scripts written
@@ -303,6 +316,11 @@ Patch release on the Synapse 1.165 baseline.
 ## v1.165.0 - 2026-11-23
 
 First versioned release. Compatible with Synapse 1.165.
+
+- Licensed under `AGPL-3.0-or-later`; Synapse copyright and derivation notices are preserved
+  in `NOTICE` and the ported state resolution files.
+- Added the public `/_syngo/v1/source` license/source offer; the federation version endpoint
+  reports the same fields. Container images include `LICENSE` and `NOTICE` in `/licenses`.
 
 - Client-Server API v1.1-v1.11 for Element Web/Desktop and other clients: registration and
   login (password, UIA, refresh tokens, OIDC/SSO, LDAP), rooms and state, redactions,

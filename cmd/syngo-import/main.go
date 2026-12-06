@@ -124,6 +124,11 @@ type dumpRecord struct {
 	// AuthProvider, ExternalID - привязка учетки SSO (user_external_ids).
 	AuthProvider string `json:"auth_provider"`
 	ExternalID   string `json:"external_id"`
+	// Medium, Address, ValidatedAt, AddedAt - 3PID пользователя (user_threepids).
+	Medium      string `json:"medium"`
+	Address     string `json:"address"`
+	ValidatedAt int64  `json:"validated_at"`
+	AddedAt     int64  `json:"added_at"`
 	// ReceiptType, ThreadID, TS - отметка прочтения (receipts_linearized).
 	ReceiptType string `json:"receipt_type"`
 	ThreadID    string `json:"thread_id"`
@@ -183,6 +188,8 @@ type counters struct {
 	ToDevice       int `json:"to_device"`
 	// ExternalIDs - привязки учеток SSO.
 	ExternalIDs int `json:"external_ids"`
+	// Threepids - 3PID пользователей (email).
+	Threepids int `json:"threepids"`
 	// Receipts - отметки прочтения m.read и m.read.private.
 	Receipts int `json:"receipts"`
 	// LockedAsDeactivated - заблокированные (locked) в Synapse перенесены деактивированными:
