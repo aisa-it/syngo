@@ -51,7 +51,9 @@ type Server struct {
 	// emailStop, emailDone - цикл писем о непрочитанном (StartEmailNotifier).
 	emailStop context.CancelFunc
 	emailDone chan struct{}
-	keys      *core.KeysService
+	// serverNoticeMu сериализует создание notice-комнат для одного процесса.
+	serverNoticeMu sync.Mutex
+	keys           *core.KeysService
 	// keyBackup и crossSigning - сервисы E2EE поверх хранилища.
 	keyBackup    *core.KeyBackupService
 	crossSigning *core.CrossSigningService
@@ -584,6 +586,7 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) *Server {
 				r.Get("/voip/turnServer", s.handleTurnServer)
 			})
 			s.registerAuthRoutes(r)
+			s.registerSynapseAdminClientRoutes(r)
 			// 3PID (email): список, подтверждение адреса письмом, добавление, удаление.
 			s.registerThreepidRoutes(r)
 			s.registerRoomRoutes(r)

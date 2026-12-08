@@ -147,7 +147,7 @@ var synapseMediaUsageOrders = map[string]string{"user_id": "", "displayname": ""
 
 // handleSynapseUsersMedia - GET /v1/statistics/users/media.
 func (s *Server) handleSynapseUsersMedia(w http.ResponseWriter, r *http.Request) {
-	orderBy, ok := queryEnum(w, r, "order_by", "user_id", synapseMediaUsageOrders)
+	orderBy, ok := queryEnum(w, r, "user_id", synapseMediaUsageOrders)
 	if !ok {
 		return
 	}

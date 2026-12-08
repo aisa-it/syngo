@@ -5,6 +5,13 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## Unreleased
+
+- Added the remaining synapse-admin UI endpoints: whois, user media/pushers, room state,
+  forward extremities, event reports (including client event reporting), registration-token CRUD,
+  media protect/unprotect and server notices. Migration 0053 adds their persistent state.
+  Registration-token CRUD is not yet connected to the `m.registration_token` UIA flow.
+
 ## v1.165.12 - 2026-12-08
 
 Patch release on the Synapse 1.165 baseline: email/3PID support and unified operator utilities.

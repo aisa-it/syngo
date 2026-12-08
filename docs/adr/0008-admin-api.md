@@ -50,6 +50,12 @@ admin-контур (отдельно)». Эта ADR — предложение �
 | Последний админ | снятие роли и деактивация админа сериализуются advisory-блокировкой; на сервере всегда остается активный админ (`403 Cannot remove the last admin`) |
 | admin-токен | `POST /logout` отзывает текущий admin-токен; снятие роли отзывает admin-токены цели; устройство `ADMIN` не видно в `/devices` пользователя |
 
+- Дополнительные UI endpoint-ы: whois, пользовательские media/pushers, room state,
+  forward extremities, event reports (включая клиентскую жалобу), registration tokens CRUD,
+  media protect/unprotect (safe_from_quarantine) и server notices. Состояние - migration 0053.
+  Registration tokens пока не подключены к UIA `m.registration_token`; CRUD предназначен для
+  совместимости synapse-admin UI.
+
 ## Альтернативы
 
 - **Полная совместимость с `/_synapse/admin/v1`.** Плюс: готовые инструменты Synapse Admin UI.

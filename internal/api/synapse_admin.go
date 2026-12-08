@@ -81,6 +81,7 @@ func (s *Server) registerSynapseAdminRoutes(r chi.Router) {
 
 		s.registerSynapseAdminRoomRoutes(r, v1, v2)
 		s.registerSynapseAdminMediaRoutes(r, v1)
+		s.registerSynapseAdminUIRoutes(r, v1)
 	})
 }
 
@@ -212,14 +213,14 @@ func queryDir(w http.ResponseWriter, r *http.Request) (backwards, ok bool) {
 }
 
 // queryEnum - строковый параметр из допустимых значений.
-func queryEnum(w http.ResponseWriter, r *http.Request, name, def string, allowed map[string]string) (string, bool) {
-	value := r.URL.Query().Get(name)
+func queryEnum(w http.ResponseWriter, r *http.Request, def string, allowed map[string]string) (string, bool) {
+	value := r.URL.Query().Get("order_by")
 	if value == "" {
 		return def, true
 	}
 
 	if _, ok := allowed[value]; !ok {
-		writeMatrixError(w, http.StatusBadRequest, ErrCodeInvalidParam, "Query parameter \""+name+"\" must be one of the allowed values")
+		writeMatrixError(w, http.StatusBadRequest, ErrCodeInvalidParam, "Query parameter \"order_by\" must be one of the allowed values")
 
 		return "", false
 	}
@@ -286,7 +287,7 @@ func (s *Server) handleSynapseUsers(v3 bool) http.HandlerFunc {
 			return
 		}
 
-		orderBy, ok := queryEnum(w, r, "order_by", "name", synapseUserOrders)
+		orderBy, ok := queryEnum(w, r, "name", synapseUserOrders)
 		if !ok {
 			return
 		}

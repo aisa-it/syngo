@@ -70,6 +70,14 @@ Copyright 2017 Vector Creations Ltd and Copyright 2015, 2016 OpenMarket Ltd.
 They are licensed under AGPL-3.0-or-later and preserve their historical
 Apache-2.0 notices. The Go adaptations are dated 2026-12-06.
 
+The synapse-admin UI additions adapt upstream users.py, rooms.py, media.py,
+event_reports.py, registration_tokens.py, server_notice_servlet.py and
+client/reporting.py at the same pin. The corresponding SYNGO sources are
+internal/api/synapse_admin_ui.go and internal/store/synapse_admin_ui.go.
+Upstream notices include Copyright 2021 Callum Brown, Copyright 2015-2017
+OpenMarket Ltd and Vector Creations Ltd, and Copyright (C) 2023 New Vector, Ltd.
+The Go adaptations are dated 2026-12-08.
+
 The cited upstream files carry this notice:
   Copyright (C) 2023 New Vector, Ltd
   Licensed under the GNU Affero General Public License, version 3 or

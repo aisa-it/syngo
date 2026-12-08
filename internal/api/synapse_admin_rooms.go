@@ -84,7 +84,7 @@ func (s *Server) handleSynapseRooms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orderBy, ok := queryEnum(w, r, "order_by", "name", synapseRoomOrders)
+	orderBy, ok := queryEnum(w, r, "name", synapseRoomOrders)
 	if !ok {
 		return
 	}

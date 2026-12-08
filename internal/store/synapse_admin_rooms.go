@@ -402,7 +402,7 @@ func (db *DB) RoomMediaURIs(ctx context.Context, roomID string) ([]string, error
 // Нет медиа - core.ErrNotFound.
 func (db *DB) SetMediaQuarantine(ctx context.Context, serverName, mediaID, by string) error {
 	tag, err := db.pool.Exec(ctx, `UPDATE media SET blocked = $3 <> '', quarantined_by = nullif($3, '')
-		WHERE server_name = $1 AND media_id = $2`, serverName, mediaID, by)
+		WHERE server_name = $1 AND media_id = $2 AND ($3 = '' OR NOT safe_from_quarantine)`, serverName, mediaID, by)
 	if err != nil {
 		return fmt.Errorf("store: media quarantine: %w", err)
 	}
