@@ -5,7 +5,9 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
-## Unreleased
+## v1.165.14 - 2026-12-08
+
+Patch release on the Synapse 1.165 baseline: UI-compatible registration-token creation.
 
 - Added `POST /_synapse/admin/v1/registration_tokens/new` as the UI-compatible alias for creating
   registration tokens, while retaining the existing direct POST route.
