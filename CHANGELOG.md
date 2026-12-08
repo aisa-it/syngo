@@ -5,7 +5,9 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
-## Unreleased
+## v1.165.13 - 2026-12-08
+
+Patch release on the Synapse 1.165 baseline: remaining synapse-admin UI endpoints.
 
 - Added the remaining synapse-admin UI endpoints: whois, user media/pushers, room state,
   forward extremities, event reports (including client event reporting), registration-token CRUD,
