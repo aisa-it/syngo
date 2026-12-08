@@ -38,6 +38,7 @@ func (s *Server) registerSynapseAdminUIRoutes(r chi.Router, v1 string) {
 	r.Delete(v1+"/event_reports/{reportId}", s.handleSynapseDeleteEventReport)
 	r.Get(v1+"/registration_tokens", s.handleSynapseRegistrationTokens)
 	r.Post(v1+"/registration_tokens", s.handleSynapseCreateRegistrationToken)
+	r.Post(v1+"/registration_tokens/new", s.handleSynapseCreateRegistrationToken)
 	r.Get(v1+"/registration_tokens/{token}", s.handleSynapseRegistrationToken)
 	r.Put(v1+"/registration_tokens/{token}", s.handleSynapseUpdateRegistrationToken)
 	r.Delete(v1+"/registration_tokens/{token}", s.handleSynapseDeleteRegistrationToken)

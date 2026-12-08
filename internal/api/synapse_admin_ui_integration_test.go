@@ -82,7 +82,7 @@ func TestSynapseAdminUIEndpoints(t *testing.T) {
 
 	// Registration tokens: create/list/get/update/delete и valid-фильтр.
 	future := time.Now().Add(time.Hour).UnixMilli()
-	created := e.json(http.MethodPost, synV1+"/registration_tokens",
+	created := e.json(http.MethodPost, synV1+"/registration_tokens/new",
 		fmt.Sprintf(`{"token":"ui-token","uses_allowed":2,"expiry_time":%d}`, future), http.StatusOK)
 	if created["token"] != "ui-token" || created["uses_allowed"] != float64(2) {
 		t.Fatalf("created token = %v", created)
@@ -98,6 +98,13 @@ func TestSynapseAdminUIEndpoints(t *testing.T) {
 	e.json(http.MethodGet, synV1+"/registration_tokens/ui-token", "", http.StatusOK)
 	e.json(http.MethodDelete, synV1+"/registration_tokens/ui-token", "", http.StatusOK)
 	e.call(e.admin, http.MethodGet, synV1+"/registration_tokens/ui-token", "", http.StatusNotFound)
+
+	// Прежний прямой POST тоже остаётся совместимым.
+	legacy := e.json(http.MethodPost, synV1+"/registration_tokens", `{"token":"legacy-token"}`, http.StatusOK)
+	if legacy["token"] != "legacy-token" {
+		t.Fatalf("legacy create = %v", legacy)
+	}
+	e.json(http.MethodDelete, synV1+"/registration_tokens/legacy-token", "", http.StatusOK)
 
 	// Protect = safe_from_quarantine; защищённое медиа карантин не блокирует.
 	e.json(http.MethodPost, synV1+"/media/protect/ui-media", "", http.StatusOK)
