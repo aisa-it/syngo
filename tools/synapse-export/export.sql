@@ -5,6 +5,11 @@
 --
 -- Каждый SELECT отдаёт по строке JSON; строки склеиваются без заголовков (-At).
 -- Медиа-файлы этим скриптом не копируются: см. README.md рядом.
+--
+-- FETCH_COUNT: psql читает результат курсором по 10 000 строк и сразу пишет их в
+-- файл. Без него psql держал весь результат запроса в памяти: 4.5 ГБ RSS на
+-- выгрузку 5.8 ГБ.
+\set FETCH_COUNT 10000
 
 -- Пользователи: localpart вычисляется из полного user_id (@local:server). Профиль
 -- (displayname, avatar_url) - из profiles; флаги admin, locked, suspended, shadow_banned.
@@ -157,20 +162,23 @@ FROM (
     ORDER BY k.user_id, k.device_id
 ) t;
 
--- One-time keys (выданные Synapse уже удалил) и fallback keys.
+-- One-time keys (выданные Synapse уже удалил) и fallback keys. Только ключи
+-- существующих устройств: при удалении устройства Synapse их не удаляет.
 SELECT row_to_json(t)::text
 FROM (
-    SELECT 'one_time_key' AS kind, user_id, device_id, algorithm, key_id, key_json::jsonb AS key_json
-    FROM e2e_one_time_keys_json
-    ORDER BY user_id, device_id, algorithm, key_id
+    SELECT 'one_time_key' AS kind, k.user_id, k.device_id, k.algorithm, k.key_id, k.key_json::jsonb AS key_json
+    FROM e2e_one_time_keys_json k
+    JOIN devices d ON d.user_id = k.user_id AND d.device_id = k.device_id AND NOT d.hidden
+    ORDER BY k.user_id, k.device_id, k.algorithm, k.key_id
 ) t;
 
 SELECT row_to_json(t)::text
 FROM (
-    SELECT 'fallback_key' AS kind, user_id, device_id, algorithm, key_id,
-           key_json::jsonb AS key_json, used
-    FROM e2e_fallback_keys_json
-    ORDER BY user_id, device_id, algorithm
+    SELECT 'fallback_key' AS kind, k.user_id, k.device_id, k.algorithm, k.key_id,
+           k.key_json::jsonb AS key_json, k.used
+    FROM e2e_fallback_keys_json k
+    JOIN devices d ON d.user_id = k.user_id AND d.device_id = k.device_id AND NOT d.hidden
+    ORDER BY k.user_id, k.device_id, k.algorithm
 ) t;
 
 -- Ключи кросс-подписи: действующий ключ каждого типа - с наибольшим stream_id.
@@ -311,8 +319,12 @@ FROM (
                'device_keys', (SELECT count(*) FROM e2e_device_keys_json k JOIN devices d
                                    ON d.user_id = k.user_id AND d.device_id = k.device_id AND NOT d.hidden
                                WHERE k.user_id = u.name),
-               'one_time_keys', (SELECT count(*) FROM e2e_one_time_keys_json k WHERE k.user_id = u.name),
-               'fallback_keys', (SELECT count(*) FROM e2e_fallback_keys_json k WHERE k.user_id = u.name),
+               'one_time_keys', (SELECT count(*) FROM e2e_one_time_keys_json k JOIN devices d
+                                     ON d.user_id = k.user_id AND d.device_id = k.device_id AND NOT d.hidden
+                                 WHERE k.user_id = u.name),
+               'fallback_keys', (SELECT count(*) FROM e2e_fallback_keys_json k JOIN devices d
+                                     ON d.user_id = k.user_id AND d.device_id = k.device_id AND NOT d.hidden
+                                 WHERE k.user_id = u.name),
                'cross_signing_keys', (SELECT count(DISTINCT keytype) FROM e2e_cross_signing_keys k WHERE k.user_id = u.name),
                'signatures', (SELECT count(*) FROM e2e_cross_signing_signatures s WHERE s.user_id = u.name),
                'room_keys_versions', (SELECT count(*) FROM e2e_room_keys_versions v WHERE v.user_id = u.name),

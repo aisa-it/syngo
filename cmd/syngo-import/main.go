@@ -192,6 +192,9 @@ type counters struct {
 	Threepids int `json:"threepids"`
 	// Receipts - отметки прочтения m.read и m.read.private.
 	Receipts int `json:"receipts"`
+	// OrphanDeviceKeys - one-time и fallback keys удаленных устройств: Synapse
+	// оставляет их без строки в devices, импорт пропускает (входят в Skipped).
+	OrphanDeviceKeys int `json:"orphan_device_keys"`
 	// LockedAsDeactivated - заблокированные (locked) в Synapse перенесены деактивированными:
 	// блокировки в SYNGO нет, а оставлять их активными нельзя.
 	LockedAsDeactivated int `json:"locked_as_deactivated"`
@@ -232,7 +235,7 @@ func run() error {
 	limit := flag.Int("limit", 0, "импортировать не больше N записей (0 — все)")
 	serverName := flag.String("server-name", "", "ожидаемое имя сервера: строки других серверов пропускаются")
 	report := flag.String("report", "import-report.json", "файл отчёта об импорте")
-	batch := flag.Int("batch", 500, "размер батча обработки (для прогресса в логе)")
+	batch := flag.Int("batch", 500, "размер пачки: события и данные пользователей пишутся пачками по N записей в транзакции; прогресс в логе - каждые N записей")
 	verify := flag.Bool("verify", false, "после импорта сверить счетчики по пользователям с источником (user_stats)")
 	verifyOnly := flag.Bool("verify-only", false, "только сверка с источником, без импорта")
 	retention := flag.Duration("redaction-retention", 7*24*time.Hour,
@@ -577,6 +580,10 @@ type importer struct {
 	userStats []dumpRecord
 	// Порядковые номера одинаковых to_device в старом дампе без stream_id.
 	legacyInboxOccurrences map[string]int64
+	// staged - запрос разбираемой записи данных пользователя, pending - пачка
+	// записей, еще не записанных в БД (userdata_batch.go).
+	staged  userOp
+	pending []userOp
 }
 
 func newImporter(db *store.DB, serverName string, batchSize int) *importer {
@@ -623,6 +630,10 @@ func (im *importer) importFile(ctx context.Context, path string, limit int) erro
 		return err
 	}
 
+	// Пачка данных пользователей - до finishEvents: позиции отметкам прочтения
+	// проставляет он же (ApplyImportedReceipts).
+	im.flushUserData(ctx)
+
 	if err := im.finishEvents(ctx); err != nil {
 		return err
 	}
@@ -654,6 +665,12 @@ func (im *importer) collectStats(path string, limit int) error {
 // importRecord пишет одну запись. Возвращает только ошибку, после которой
 // продолжать нельзя; ошибки строки уходят в отчет.
 func (im *importer) importRecord(ctx context.Context, record *dumpRecord, raw []byte) error {
+	// Данные пользователей пишутся пачками (userdata_batch.go); запись другого
+	// вида может от них зависеть (или они от нее), поэтому пачка пишется раньше.
+	if im.counts.userDataCounter(record.Kind) == nil {
+		im.flushUserData(ctx)
+	}
+
 	// Группы состояния (kind=state_group, с v1.165.6 - до событий) тоже уходят в
 	// импорт событий: без них манифест не сходится, а события остаются без групп.
 	if record.Kind == "event" || record.Kind == "state" || record.Kind == "manifest" || record.Kind == "state_group" {

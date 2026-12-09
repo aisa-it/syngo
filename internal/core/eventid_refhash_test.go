@@ -41,3 +41,29 @@ func TestEventIDKeepsLegacyTopLevelFields(t *testing.T) {
 		}
 	}
 }
+
+// TestEventIDEmptyTypePrunesContent - событие с пустым type: Synapse prune_event
+// вырезает content целиком, как у любого типа без защищенных ключей. Раньше
+// content оставался, и event_id такого события из живой базы (комната v9) не
+// совпадал с reference hash. Ожидаемый id посчитан по алгоритму Synapse
+// (prune_event_dict, canonical JSON, sha256) независимо от кода SYNGO.
+func TestEventIDEmptyTypePrunesContent(t *testing.T) {
+	t.Parallel()
+
+	event := map[string]any{
+		"auth_events": []string{"$a"}, "content": map[string]any{"body": "hello", "msgtype": "m.text"},
+		"depth": 5, "hashes": map[string]string{"sha256": "x"}, "origin": "test.local", "origin_server_ts": 1,
+		"prev_events": []string{"$p"}, "room_id": "!r:test.local", "sender": "@alice:test.local", "type": "",
+		"signatures": map[string]any{"test.local": map[string]string{"ed25519:a": "sig"}},
+		"unsigned":   map[string]any{"age": 1},
+	}
+
+	got, err := core.EventID(event, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "$YQyZE_OWPXQxS2_8ORzCQHkNr8m6GFc8qGJ-dyfeTmI"; got != want {
+		t.Fatalf("event_id = %s, want %s", got, want)
+	}
+}
