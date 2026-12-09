@@ -145,10 +145,7 @@ func exportSynapse(t *testing.T, pool *pgxpool.Pool) string {
 
 	ctx := context.Background()
 
-	script, err := os.ReadFile("../../tools/synapse-export/export.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := readExportSQL(t)
 
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
@@ -163,7 +160,7 @@ func exportSynapse(t *testing.T, pool *pgxpool.Pool) string {
 
 	defer func() { _, _ = conn.Exec(context.Background(), "RESET search_path") }()
 
-	results, err := conn.Conn().PgConn().Exec(ctx, string(script)).ReadAll()
+	results, err := conn.Conn().PgConn().Exec(ctx, script).ReadAll()
 	if err != nil {
 		t.Fatalf("export.sql: %v", err)
 	}

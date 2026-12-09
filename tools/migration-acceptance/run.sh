@@ -66,18 +66,28 @@ check() {
 
 # timed <метка> <команда...>: замер шага; ошибка команды останавливает приемку.
 timed() {
-  local label=$1 t0 t1 secs
+  local label=$1
   shift
-  t0=$(date +%s%N)
-  if ! "$@" >>"$LOG" 2>&1; then
-    say "ШАГ НЕ ПРОШЕЛ: $label (код $?), хвост лога:"
+  if ! timed_soft "$label" "$@"; then
+    say "ШАГ НЕ ПРОШЕЛ: $label (код $STEP_RC), хвост лога:"
     tail -15 "$LOG"
     exit 1
   fi
+}
+
+# timed_soft <метка> <команда...>: замер шага; код команды - в STEP_RC и в коде
+# возврата, приемка продолжается (решение - за вызывающим, обычно через check).
+timed_soft() {
+  local label=$1 t0 t1 secs
+  shift
+  STEP_RC=0
+  t0=$(date +%s%N)
+  "$@" >>"$LOG" 2>&1 || STEP_RC=$?
   t1=$(date +%s%N)
   secs=$(python3 -c "print(round(($t1-$t0)/1e9,2))")
   TIMES+=("$label=${secs}s")
   say "$label: ${secs} s"
+  return "$STEP_RC"
 }
 
 cleanup() {
@@ -182,6 +192,43 @@ print(sum(len((r.get("state") or {}).get("events") or []) + len((r.get("timeline
   check "sequence >= max(stream_ordering)" "$seq" "$([ "$seq" = t ] && echo 1 || echo 0)"
 }
 
+# userdata_step: шаг 3.3a runbook - данные пользователей (устройства, токены, ключи
+# E2EE, бэкап ключей, account_data, push rules, pushers, фильтры, to-device,
+# отметки прочтения) и сверка счетчиков по пользователям с источником (-verify).
+# Ошибки строк и расхождения сверки - FAILED, но приемка идет дальше.
+userdata_step() {
+  step "данные пользователей (шаг 3.3a)"
+  grep -vE '"kind":"(user|room|room_alias|membership|media)"' "$all" >"$WORK/userdata.jsonl" || true
+  timed_soft userdata "$BIN/syngo-import" -dsn "$DSN" -file "$WORK/userdata.jsonl" -server-name "$SERVER_NAME" \
+    -report "$WORK/r-userdata.json" -verify || true
+  local summary
+  summary=$(python3 - "$WORK/r-userdata.json" <<'PY' 2>/dev/null || echo "нет отчета"
+import json, sys
+r = json.load(open(sys.argv[1]))
+c = r.get("counts", {})
+keys = ("devices", "access_tokens", "device_keys", "one_time_keys", "fallback_keys", "cross_signing_keys",
+        "room_keys", "account_data", "push_rules", "pushers", "to_device", "receipts")
+v = r.get("verify") or {}
+print(" ".join(f"{k}={c.get(k, 0)}" for k in keys),
+      f"skipped={c.get('skipped', 0)} (ключи удаленных устройств {c.get('orphan_device_keys', 0)})",
+      f"ошибок={len(r.get('errors') or [])} расхождений сверки={len(v.get('mismatches') or [])}")
+PY
+)
+  check "данные пользователей и сверка (-verify)" "$summary" "$([ "$STEP_RC" = 0 ] && echo 1 || echo 0)"
+}
+
+# userdata_api_check <user> <password>: перенесенные устройства пользователя видны
+# через API: /devices отдает все устройства из БД (перенесенные и входы приемки).
+userdata_api_check() {
+  local user=$1 password=$2 token want got
+  token=$(login "$user" "$password")
+  [ -n "$token" ] || return 0
+  want=$(sql "select count(*) from devices where user_id='@$user:$SERVER_NAME' and device_id <> 'ADMIN'")
+  got=$(curl -s -H "Authorization: Bearer $token" "$BASE/_matrix/client/v3/devices" |
+    python3 -c 'import json,sys;print(len(json.load(sys.stdin).get("devices",[])))' 2>/dev/null || echo 0)
+  check "устройства $user через API" "$got из $want" "$([ "$got" = "$want" ] && echo 1 || echo 0)"
+}
+
 # Синтетический профиль (как раньше, но проверки валят прогон).
 run_synthetic() {
   local U R E M
@@ -220,7 +267,7 @@ run_synthetic() {
   SUMMARY="users=$U rooms=$R events=$E media=$M"
 }
 
-# Runbook на БД Synapse (фикстура или копия): шаги 3.1-3.6 и сверка.
+# Runbook на БД Synapse (фикстура или копия): шаги 3.1-3.6 (с 3.3a) и сверка.
 run_synapse() {
   : "${SYNAPSE_DSN:?нужен SYNAPSE_DSN}" "${MEDIA_STORE:?нужен MEDIA_STORE}" "${SERVER_NAME:?нужен SERVER_NAME}"
   : "${ACCEPT_USER:?нужен ACCEPT_USER}" "${ACCEPT_PASSWORD:?нужен ACCEPT_PASSWORD}"
@@ -244,6 +291,7 @@ run_synapse() {
   grep -E '"kind":"membership"' "$all" >"$WORK/membership.jsonl"
   grep -E '"kind":"media"' "$all" >"$WORK/media.jsonl" || true
   timed users+rooms "$BIN/syngo-import" -dsn "$DSN" -file "$WORK/users-rooms.jsonl" -server-name "$SERVER_NAME" -report "$WORK/r1.json"
+  userdata_step
   timed events "$BIN/syngo-import-events" -dsn "$DSN" -file "$events" -batch 1000 -progress 0 \
     -checkpoint "$WORK/events.checkpoint" -bad-file "$WORK/events-bad.jsonl" -report "$WORK/events-import.txt"
   timed memberships "$BIN/syngo-import" -dsn "$DSN" -file "$WORK/membership.jsonl" -server-name "$SERVER_NAME" -report "$WORK/r2.json"
@@ -276,6 +324,7 @@ run_synapse() {
 
   start_server
   api_checks "$ACCEPT_USER" "$ACCEPT_PASSWORD" "$room"
+  userdata_api_check "$ACCEPT_USER" "$ACCEPT_PASSWORD"
   SUMMARY="users=$(sql 'select count(*) from users') rooms=$(sql 'select count(*) from rooms') events=$(sql 'select count(*) from events')+$(sql 'select count(*) from excluded_events') excluded media=$(sql 'select count(*) from media')"
 }
 

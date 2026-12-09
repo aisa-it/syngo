@@ -44,7 +44,10 @@ func EventID(object map[string]any, version int) (string, error) {
 
 	eventType, _ := object["type"].(string)
 
-	if raw, err := json.Marshal(object["content"]); err == nil && eventType != "" {
+	// Пустой type - обычный тип без защищенных ключей: Synapse prune_event
+	// оставляет content {} (раньше content такого события не вырезался, и
+	// event_id события v9 с type "" из живой базы не сходился с reference hash).
+	if raw, err := json.Marshal(object["content"]); err == nil {
 		// json.RawMessage, иначе []byte закодируется base64 и хеш разойдётся.
 		pruned["content"] = json.RawMessage(RedactContentFor(eventType, raw, version))
 	}

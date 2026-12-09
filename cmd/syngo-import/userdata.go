@@ -30,42 +30,46 @@ func (im *importer) importUserData(ctx context.Context, record *dumpRecord) (han
 		return false, nil
 	}
 
+	im.staged = userOp{}
+
 	switch record.Kind {
 	case "device":
-		err = im.importDevice(ctx, record)
+		err = im.importDevice(record)
 	case "access_token":
-		err = im.importAccessToken(ctx, record)
+		err = im.importAccessToken(record)
 	case "device_keys":
-		err = im.exec(ctx, `
+		err = im.queue(`
 			INSERT INTO device_keys (user_id, device_id, key_data) VALUES ($1, $2, $3)
 			ON CONFLICT (user_id, device_id) DO UPDATE SET key_data = EXCLUDED.key_data, updated_at = now()`,
 			record.UserID, record.DeviceID, rawJSON(record.KeyJSON))
 	case "one_time_key":
-		// key_id SYNGO - "<алгоритм>:<id>", в Synapse это два столбца.
-		err = im.exec(ctx, `
-			INSERT INTO one_time_keys (user_id, device_id, key_id, algorithm, key_data) VALUES ($1, $2, $3, $4, $5)
+		// key_id SYNGO - "<алгоритм>:<id>", в Synapse это два столбца. Ключи удаленных
+		// устройств (в Synapse остаются без строки в devices) пропускаются.
+		err = im.queueForDevice(`
+			INSERT INTO one_time_keys (user_id, device_id, key_id, algorithm, key_data)
+			SELECT $1, $2, $3::text, $4::text, $5::jsonb FROM device WHERE ok
 			ON CONFLICT (user_id, device_id, key_id) DO NOTHING`,
 			record.UserID, record.DeviceID, record.Algorithm+":"+record.KeyID, record.Algorithm, rawJSON(record.KeyJSON))
 	case "fallback_key":
-		err = im.exec(ctx, `
+		err = im.queueForDevice(`
 			INSERT INTO e2e_fallback_keys (user_id, device_id, algorithm, key_id, key_data, used)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			SELECT $1, $2, $3::text, $4::text, $5::jsonb, $6::boolean FROM device WHERE ok
 			ON CONFLICT (user_id, device_id, algorithm) DO UPDATE
 			SET key_id = EXCLUDED.key_id, key_data = EXCLUDED.key_data, used = EXCLUDED.used, updated_at = now()`,
 			record.UserID, record.DeviceID, record.Algorithm, record.Algorithm+":"+record.KeyID,
 			rawJSON(record.KeyJSON), record.Used)
 	case "cross_signing_key":
-		err = im.importCrossSigningKey(ctx, record)
+		err = im.importCrossSigningKey(record)
 	case "cross_signing_signature":
 		// В Synapse user_id/key_id - подписант, target_device_id - устройство или кросс-ключ.
-		err = im.exec(ctx, `
+		err = im.queue(`
 			INSERT INTO e2e_signatures (target_user_id, target_key_id, signer_user_id, signer_key_id, signature)
 			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (target_user_id, target_key_id, signer_user_id, signer_key_id)
 			DO UPDATE SET signature = EXCLUDED.signature, updated_at = now()`,
 			record.TargetUserID, record.TargetDeviceID, record.UserID, record.KeyID, record.Signature)
 	case "room_keys_version":
-		err = im.exec(ctx, `
+		err = im.queue(`
 			INSERT INTO room_keys_versions (user_id, version, algorithm, auth_data, etag, deleted)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (user_id, version) DO UPDATE
@@ -73,9 +77,9 @@ func (im *importer) importUserData(ctx context.Context, record *dumpRecord) (han
 			    etag = EXCLUDED.etag, deleted = EXCLUDED.deleted`,
 			record.UserID, record.Version, record.Algorithm, rawJSON(record.AuthData), record.Etag, record.Deleted)
 	case "room_key":
-		err = im.importRoomKey(ctx, record)
+		err = im.importRoomKey(record)
 	case "account_data":
-		err = im.exec(ctx, `
+		err = im.queue(`
 			INSERT INTO account_data (user_id, room_id, type, content) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (user_id, room_id, type) DO UPDATE
 			SET content = EXCLUDED.content, updated_at = now(),
@@ -83,9 +87,9 @@ func (im *importer) importUserData(ctx context.Context, record *dumpRecord) (han
 			WHERE account_data.content IS DISTINCT FROM EXCLUDED.content`,
 			record.UserID, record.RoomID, record.Type, rawJSON(record.Content))
 	case "push_rule":
-		err = im.importPushRule(ctx, record)
+		err = im.importPushRule(record)
 	case "pusher":
-		err = im.exec(ctx, `
+		err = im.queue(`
 			INSERT INTO pushers (user_id, app_id, pushkey, kind, app_display_name, device_display_name,
 			                     profile_tag, lang, data, device_id)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -96,53 +100,85 @@ func (im *importer) importUserData(ctx context.Context, record *dumpRecord) (han
 			record.UserID, record.AppID, record.Pushkey, record.PusherKind, record.AppDisplayName,
 			record.DeviceDisplay, record.ProfileTag, record.Lang, rawJSON(record.Data), nullable(record.DeviceID))
 	case "filter":
-		err = im.exec(ctx, `
+		err = im.queue(`
 			INSERT INTO user_filters (user_id, filter_id, content) VALUES ($1, $2, $3)
 			ON CONFLICT (user_id, filter_id) DO UPDATE SET content = EXCLUDED.content`,
 			record.UserID, record.FilterID, rawJSON(record.Filter))
 	case "to_device":
-		err = im.importToDevice(ctx, record)
+		err = im.importToDevice(record)
 	case "user_external_id":
-		err = im.importExternalID(ctx, record)
+		err = im.importExternalID(record)
 	case "user_threepid":
-		err = im.importThreepid(ctx, record)
+		err = im.importThreepid(record)
 	case "receipt":
-		err = im.importReceipt(ctx, record)
+		err = im.importReceipt(record)
 	}
 
-	if err == nil {
-		*counter++
+	if err != nil {
+		return true, err
 	}
 
-	return true, err
+	// Запись встает в пачку; счетчик растет после фиксации пачки (flushUserData).
+	op := im.staged
+	op.line, op.kind, op.counter = record.line, record.Kind, counter
+	im.pending = append(im.pending, op)
+
+	if len(im.pending) >= im.batchSize {
+		im.flushUserData(ctx)
+	}
+
+	return true, nil
 }
 
 // userDataCounter - счетчик вида данных пользователя; nil - вид не из userdata.
 func (c *counters) userDataCounter(kind string) *int {
-	return map[string]*int{
-		"device": &c.Devices, "access_token": &c.AccessTokens, "device_keys": &c.DeviceKeys,
-		"one_time_key": &c.OneTimeKeys, "fallback_key": &c.FallbackKeys,
-		"cross_signing_key": &c.CrossSigning, "cross_signing_signature": &c.Signatures,
-		"room_keys_version": &c.RoomKeyVersion, "room_key": &c.RoomKeys, "account_data": &c.AccountData,
-		"push_rule": &c.PushRules, "pusher": &c.Pushers, "filter": &c.Filters, "to_device": &c.ToDevice,
-		"user_external_id": &c.ExternalIDs, "user_threepid": &c.Threepids, "receipt": &c.Receipts,
-	}[kind]
-}
+	switch kind {
+	case "device":
+		return &c.Devices
+	case "access_token":
+		return &c.AccessTokens
+	case "device_keys":
+		return &c.DeviceKeys
+	case "one_time_key":
+		return &c.OneTimeKeys
+	case "fallback_key":
+		return &c.FallbackKeys
+	case "cross_signing_key":
+		return &c.CrossSigning
+	case "cross_signing_signature":
+		return &c.Signatures
+	case "room_keys_version":
+		return &c.RoomKeyVersion
+	case "room_key":
+		return &c.RoomKeys
+	case "account_data":
+		return &c.AccountData
+	case "push_rule":
+		return &c.PushRules
+	case "pusher":
+		return &c.Pushers
+	case "filter":
+		return &c.Filters
+	case "to_device":
+		return &c.ToDevice
+	case "user_external_id":
+		return &c.ExternalIDs
+	case "user_threepid":
+		return &c.Threepids
+	case "receipt":
+		return &c.Receipts
+	}
 
-// exec выполняет одну вставку данных пользователя.
-func (im *importer) exec(ctx context.Context, query string, args ...any) error {
-	_, err := im.db.Pool().Exec(ctx, query, args...)
-
-	return err
+	return nil
 }
 
 // importDevice переносит устройство с именем и последней активностью.
-func (im *importer) importDevice(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importDevice(record *dumpRecord) error {
 	if record.DeviceID == "" {
 		return errors.New("device без device_id")
 	}
 
-	return im.exec(ctx, `
+	return im.queue(`
 		INSERT INTO devices (user_id, device_id, display_name, last_seen_ip, last_seen_at)
 		VALUES ($1, $2, nullif($3, ''), $4, $5)
 		ON CONFLICT (user_id, device_id) DO UPDATE
@@ -155,12 +191,12 @@ func (im *importer) importDevice(ctx context.Context, record *dumpRecord) error 
 // importExternalID переносит привязку учетки SSO (user_external_ids):
 // вход через того же провайдера с тем же subject попадает в перенесенную учетку.
 // Synapse - источник истины до переключения: повтор обновляет user_id.
-func (im *importer) importExternalID(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importExternalID(record *dumpRecord) error {
 	if record.AuthProvider == "" || record.ExternalID == "" {
 		return errors.New("user_external_id без auth_provider/external_id")
 	}
 
-	return im.exec(ctx, `
+	return im.queue(`
 		INSERT INTO user_external_ids (auth_provider, external_id, user_id) VALUES ($1, $2, $3)
 		ON CONFLICT (auth_provider, external_id) DO UPDATE SET user_id = EXCLUDED.user_id`,
 		record.AuthProvider, record.ExternalID, record.UserID)
@@ -171,12 +207,12 @@ func (im *importer) importExternalID(ctx context.Context, record *dumpRecord) er
 // в нижнем регистре (миграция delta 37 и canonicalise_email при добавлении), поиск
 // в SYNGO так же приводит адрес к нему. Synapse - источник истины до
 // переключения: повтор обновляет владельца и время.
-func (im *importer) importThreepid(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importThreepid(record *dumpRecord) error {
 	if record.Medium == "" || record.Address == "" {
 		return errors.New("user_threepid без medium/address")
 	}
 
-	return im.exec(ctx, `
+	return im.queue(`
 		INSERT INTO user_threepids (user_id, medium, address, validated_at, added_at) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (medium, address) DO UPDATE
 		SET user_id = EXCLUDED.user_id, validated_at = EXCLUDED.validated_at, added_at = EXCLUDED.added_at`,
@@ -189,12 +225,12 @@ func (im *importer) importThreepid(ctx context.Context, record *dumpRecord) erro
 // сразу, если события уже импортированы; иначе ее проставит импорт событий
 // (store.ApplyImportedReceipts). Отметка не откатывается назад: более поздняя,
 // поставленная уже в SYNGO, остается.
-func (im *importer) importReceipt(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importReceipt(record *dumpRecord) error {
 	if record.RoomID == "" || record.EventID == "" || record.ReceiptType == "" {
 		return errors.New("receipt без room_id/event_id/receipt_type")
 	}
 
-	return im.exec(ctx, `
+	return im.queue(`
 		INSERT INTO receipts (room_id, user_id, receipt_type, thread_id, event_id, ts, event_stream)
 		VALUES ($1, $2, $3, $4, $5, $6,
 		        (SELECT stream_ordering FROM events WHERE event_id = $5 AND room_id = $1))
@@ -208,7 +244,7 @@ func (im *importer) importReceipt(ctx context.Context, record *dumpRecord) error
 // хеш считает core.HashToken при каждом запросе, поэтому старый токен клиента
 // продолжает работать. Срок жизни (valid_until_ms) сохраняется: истекший токен
 // клиент обновит по refresh-токену.
-func (im *importer) importAccessToken(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importAccessToken(record *dumpRecord) error {
 	if record.Token == "" || record.DeviceID == "" {
 		return errors.New("access_token без token/device_id")
 	}
@@ -218,7 +254,7 @@ func (im *importer) importAccessToken(ctx context.Context, record *dumpRecord) e
 		refreshHash = core.HashToken(*record.RefreshToken)
 	}
 
-	return im.exec(ctx, `
+	return im.queue(`
 		INSERT INTO access_tokens (token_hash, user_id, device_id, refresh_hash, expires_at, last_validated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT DO NOTHING`,
@@ -227,7 +263,7 @@ func (im *importer) importAccessToken(ctx context.Context, record *dumpRecord) e
 }
 
 // importCrossSigningKey переносит ключ кросс-подписи; key_id - открытый ключ ed25519.
-func (im *importer) importCrossSigningKey(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importCrossSigningKey(record *dumpRecord) error {
 	var key struct {
 		Keys map[string]string `json:"keys"`
 	}
@@ -248,7 +284,7 @@ func (im *importer) importCrossSigningKey(ctx context.Context, record *dumpRecor
 		return fmt.Errorf("cross_signing_key %s/%s: нужен ровно один ключ ed25519", record.UserID, record.KeyType)
 	}
 
-	return im.exec(ctx, `
+	return im.queue(`
 		INSERT INTO e2e_cross_signing_keys (user_id, key_type, key_id, key_data) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (user_id, key_type) DO UPDATE
 		SET key_id = EXCLUDED.key_id, key_data = EXCLUDED.key_data, updated_at = now()`,
@@ -256,7 +292,7 @@ func (im *importer) importCrossSigningKey(ctx context.Context, record *dumpRecor
 }
 
 // importRoomKey переносит ключ сессии бэкапа в формате KeyBackupData.
-func (im *importer) importRoomKey(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importRoomKey(record *dumpRecord) error {
 	key, err := json.Marshal(map[string]any{
 		"first_message_index": record.FirstMsgIndex,
 		"forwarded_count":     record.ForwardedCount,
@@ -267,7 +303,7 @@ func (im *importer) importRoomKey(ctx context.Context, record *dumpRecord) error
 		return err
 	}
 
-	return im.exec(ctx, `
+	return im.queue(`
 		INSERT INTO room_keys (user_id, version, room_id, session_id, key) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (user_id, version, room_id, session_id) DO UPDATE SET key = EXCLUDED.key`,
 		record.UserID, record.Version, record.RoomID, record.SessionID, key)
@@ -276,7 +312,7 @@ func (im *importer) importRoomKey(ctx context.Context, record *dumpRecord) error
 // importPushRule переносит правило. Серверные правила (.m.rule.*) хранятся как
 // переопределение enabled/actions с conditions = null (как SetDefaultPushRuleAttr);
 // у content-правил шаблон - отдельное поле, у room/sender условия синтезируются.
-func (im *importer) importPushRule(ctx context.Context, record *dumpRecord) error {
+func (im *importer) importPushRule(record *dumpRecord) error {
 	if !pushrules.ValidKind(record.RuleKind) || record.RuleName == "" {
 		return fmt.Errorf("push_rule: вид %q или id %q не поддержан", record.RuleKind, record.RuleName)
 	}
@@ -303,7 +339,7 @@ func (im *importer) importPushRule(ctx context.Context, record *dumpRecord) erro
 			actions = record.Actions
 		}
 
-		return im.exec(ctx, upsert, record.UserID, record.Scope, record.RuleKind, record.RuleName,
+		return im.queue(upsert, record.UserID, record.Scope, record.RuleKind, record.RuleName,
 			0, enabled, "null", string(actions), "")
 	}
 
@@ -330,7 +366,7 @@ func (im *importer) importPushRule(ctx context.Context, record *dumpRecord) erro
 		conditions = json.RawMessage(rawJSON(record.Conditions))
 	}
 
-	return im.exec(ctx, upsert, record.UserID, record.Scope, record.RuleKind, record.RuleName,
+	return im.queue(upsert, record.UserID, record.Scope, record.RuleKind, record.RuleName,
 		*record.Priority, enabled, string(conditions), rawJSON(record.Actions), pattern)
 }
 
@@ -340,12 +376,14 @@ func (im *importer) finishUserData(ctx context.Context) error {
 		return nil
 	}
 
-	return im.exec(ctx, `
+	_, err := im.db.Pool().Exec(ctx, `
 		INSERT INTO room_keys_current (user_id, version)
 		SELECT DISTINCT ON (user_id) user_id, version FROM room_keys_versions
 		WHERE NOT deleted AND version ~ '^[0-9]+$'
 		ORDER BY user_id, version::bigint DESC
 		ON CONFLICT (user_id) DO UPDATE SET version = EXCLUDED.version`)
+
+	return err
 }
 
 // printUserData печатает итоги по данным пользователей.
@@ -357,6 +395,11 @@ func (im *importer) printUserData() {
 		c.Devices, c.AccessTokens, c.DeviceKeys, c.OneTimeKeys, c.FallbackKeys, c.CrossSigning,
 		c.Signatures, c.RoomKeyVersion, c.RoomKeys, c.AccountData, c.PushRules, c.Pushers, c.Filters, c.ToDevice,
 		c.ExternalIDs, c.Threepids, c.Receipts)
+
+	if c.OrphanDeviceKeys > 0 {
+		fmt.Printf("пропущено ключей удаленных устройств (one-time/fallback без строки в devices): %d\n",
+			c.OrphanDeviceKeys)
+	}
 
 	if c.LockedAsDeactivated > 0 || c.Suspended > 0 || c.ShadowBanned > 0 {
 		fmt.Printf("флаги без аналога в SYNGO: locked -> deactivated %d, suspended %d, shadow_banned %d "+

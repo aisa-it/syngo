@@ -25,7 +25,8 @@ ADR-0006 §3. Строка `kind=event` от `syngo-synapse-export` несет �
 `syngo-import-events` дамп не примет.
 
 Данные пользователей (ADR-0006 §4): `device`, `access_token` (открытый токен Synapse,
-импорт хранит SHA-256), `device_keys`, `one_time_key`, `fallback_key`, `cross_signing_key`,
+импорт хранит SHA-256), `device_keys`, `one_time_key`, `fallback_key` (ключи, как и `device_keys`, -
+только существующих устройств: при удалении устройства Synapse one-time и fallback keys не удаляет), `cross_signing_key`,
 `cross_signing_signature`, `room_keys_version`, `room_key`, `account_data` (глобальная `room_id=""`,
 комнатная, теги как `m.tag`), `push_rule`, `pusher`, `filter`, `to_device`, `receipt` (`m.read` и
 `m.read.private` локальных пользователей из `receipts_linearized`, `thread_id` пустой - без треда,

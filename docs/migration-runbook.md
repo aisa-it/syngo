@@ -96,7 +96,9 @@ bin/syngo-import -dsn "$PSQL_DSN" -file users-rooms.jsonl -server-name "$SERVER_
 # 3.3a данные пользователей: сессии, E2EE, бэкап ключей, настройки, отметки
 #      прочтения (kind=receipt); затем сверка счетчиков по пользователям с
 #      источником (user_stats), код 1 при расхождении. Позиции событий отметкам проставит
-#      шаг 3.4 (receipts: positioned=N в отчете)
+#      шаг 3.4 (receipts: positioned=N в отчете). Записи пишутся пачками по -batch
+#      (500) в транзакции; one-time и fallback keys удаленных устройств (Synapse их не
+#      удаляет) пропускаются: skipped и orphan_device_keys в отчете, не ошибка
 grep -vE '"kind":"(user|room|room_alias|membership|media)"' all.jsonl > userdata.jsonl
 bin/syngo-import -dsn "$PSQL_DSN" -file userdata.jsonl -server-name "$SERVER_NAME" -report r-userdata.json -verify
 
@@ -142,11 +144,18 @@ grep -E '"kind":"receipt"' all.jsonl > receipts.jsonl
 bin/syngo-import -dsn "$PSQL_DSN" -file receipts.jsonl -server-name "$SERVER_NAME" -report r-receipts.json
 ```
 
-Все шаги, кроме выгрузки и сверки, - в `tools/migration-acceptance/run.sh` (профиль `synapse`), он же
-проверяет вход, `/messages`, `/sync`, скачивание медиа и карантин через API поднятого syngod.
+Все шаги, кроме выгрузки и сверки, - в `tools/migration-acceptance/run.sh` (профиль `synapse`), включая
+3.3a с `-verify`, он же проверяет вход, `/messages`, `/sync`, устройства пользователя, скачивание медиа
+и карантин через API поднятого syngod.
 
 Замер приёмки (full-профиль синтетики): users+rooms **0.34 с**, события 100k **2.4–3.1 с** (~32–42k/с),
 медиа 500 **0.75 с**, RSS процесса импорта событий **~24 MiB** (память не растёт с дампом).
+
+Данные пользователей (3.3a) до v1.165.15 писались транзакцией на запись: на 3.4 млн записей шаг
+занимал 4 ч 38 мин (33 записи/с, упор в fsync). С пачками на синтетике 30 тыс. записей (room keys,
+to-device, one-time keys) - 13.7 тыс. записей/с против 0.9 тыс. у прежней версии на той же базе.
+`export.sql` выставляет `FETCH_COUNT` (курсор по 10 000 строк): память `psql` не растет с объемом
+выгрузки (было 4.5 ГБ RSS на 5.8 ГБ дампа).
 
 ## 4. Проверки после импорта (до включения записи)
 

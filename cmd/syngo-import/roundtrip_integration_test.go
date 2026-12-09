@@ -65,10 +65,9 @@ func loadSynapseFixture(t *testing.T, db *store.DB, dsn string) *pgxpool.Pool {
 	return src
 }
 
-// runExportSQL исполняет tools/synapse-export/export.sql против схемы Synapse так
-// же, как psql -At: каждая строка результата - строка JSONL (раньше
-// export.sql против схемы Synapse не исполнялся нигде).
-func runExportSQL(t *testing.T, src *pgxpool.Pool) []string {
+// readExportSQL читает tools/synapse-export/export.sql без meta-команд psql
+// (\set FETCH_COUNT и т. п.): тесты исполняют SQL напрямую, а не через psql.
+func readExportSQL(t *testing.T) string {
 	t.Helper()
 
 	script, err := os.ReadFile("../../tools/synapse-export/export.sql")
@@ -79,6 +78,25 @@ func runExportSQL(t *testing.T, src *pgxpool.Pool) []string {
 	var clean strings.Builder
 
 	for _, line := range strings.Split(string(script), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "\\") {
+			clean.WriteString(line + "\n")
+		}
+	}
+
+	return clean.String()
+}
+
+// runExportSQL исполняет tools/synapse-export/export.sql против схемы Synapse так
+// же, как psql -At: каждая строка результата - строка JSONL (раньше
+// export.sql против схемы Synapse не исполнялся нигде).
+func runExportSQL(t *testing.T, src *pgxpool.Pool) []string {
+	t.Helper()
+
+	script := readExportSQL(t)
+
+	var clean strings.Builder
+
+	for _, line := range strings.Split(script, "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
 			clean.WriteString(line + "\n")
 		}
