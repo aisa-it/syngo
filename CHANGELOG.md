@@ -5,6 +5,38 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## v1.165.15 - 2026-12-09
+
+Patch release on the Synapse 1.165 baseline: migration fixes found on a production-size rehearsal.
+
+- **`syngo-import` writes user data in batches.** Step 3.3a (devices, tokens, E2EE keys, key
+  backup, account data, push rules, pushers, filters, to-device, receipts) used one transaction
+  per record: 3.4 million records took 4 h 38 min (33 records/s, bound by fsync). Records are now
+  written `-batch` (500) at a time in one transaction as one pipelined request batch, like events
+  in `syngo-import-events`. A failing record rolls back only its batch, which is then rewritten
+  record by record, so the error is still reported with its line and the other records are kept.
+  To-device messages take one statement per message instead of five round trips with a lookup in
+  `device_inbox`. On a synthetic 30,000-record dump: 13,700 records/s instead of 900.
+- **One-time and fallback keys of deleted devices no longer fail the import.** Synapse keeps them
+  after the device is deleted; `syngo-import` failed on the `devices` foreign key and returned
+  exit code 1. They are now skipped (`skipped`, `orphan_device_keys` in the report), and
+  `export.sql` exports only keys of existing devices, as it already did for `device_keys`.
+- **`event_id` of events with an empty `type`.** The reference hash kept the content of such
+  events, while Synapse prunes it to `{}` as for any type without protected keys; the
+  `event_id` of such an event did not match (`syngo-import-events`: `event_id mismatch=1`,
+  exit code 1). The same function computes event ids of events received over federation, so the
+  fix applies there too.
+- **`export.sql` streams results.** `psql` kept the whole result of each query in memory
+  (4.5 GB RSS for a 5.8 GB dump); the script now sets `FETCH_COUNT` 10000, and `psql` reads
+  through a cursor.
+- **`tools/migration-acceptance/run.sh synapse` runs step 3.3a** with `-verify`, as in the
+  runbook, and checks the user's devices through the API. Import errors and verification
+  mismatches fail the acceptance.
+
+Upgrade notes: export again with the new `export.sql`. A dump made by the old script still
+imports (orphaned keys are skipped), but `-verify` then reports a mismatch in `one_time_keys` or
+`fallback_keys` for users with such keys, since the old `user_stats` counts them.
+
 ## v1.165.14 - 2026-12-08
 
 Patch release on the Synapse 1.165 baseline: UI-compatible registration-token creation.
