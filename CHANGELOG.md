@@ -5,7 +5,9 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
-## Unreleased
+## v1.165.16 - 2026-12-16
+
+Patch release on the Synapse 1.165 baseline: history pagination end-of-timeline fix.
 
 - Omitted `end` from `/messages` responses when no events are returned. Rust SDK/Element X
   treats a missing `end` as the start of the timeline; returning `end == start` left newly
