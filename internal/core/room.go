@@ -845,9 +845,10 @@ func (s *RoomService) Messages(
 		// отданного события: -1/+1 теряли события, если между ними был разрыв
 		// (пагинация без потерь).
 		result.End = formatStreamToken(events[len(events)-1].StreamOrdering)
-	} else {
-		result.End = result.Start
 	}
+	// Если событий нет, end не отдаём: по спецификации это означает конец
+	// истории. Rust SDK (Element X) считает hit_end_of_timeline = end.is_none();
+	// возврат end == start оставлял клиент в бесконечной загрузке истории.
 
 	return result, nil
 }

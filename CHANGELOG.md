@@ -5,6 +5,12 @@ that syngo is verified against (database migration with `syngo-export`/`syngo-im
 federation interop, Client-Server API behaviour). Patch releases are syngo releases on the
 same Synapse baseline. See "Versions and compatibility" in the README.
 
+## Unreleased
+
+- Omitted `end` from `/messages` responses when no events are returned. Rust SDK/Element X
+  treats a missing `end` as the start of the timeline; returning `end == start` left newly
+  created rooms with a permanent history-loading spinner.
+
 ## v1.165.15 - 2026-12-09
 
 Patch release on the Synapse 1.165 baseline: migration fixes found on a production-size rehearsal.

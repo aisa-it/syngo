@@ -569,12 +569,19 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	fromParam := query.Get("from")
 	result, err := s.rooms.Messages(r.Context(), session.UserID, roomIDParam(r),
-		s.messagesCursor(query.Get("from")), query.Get("dir"), limit)
+		s.messagesCursor(fromParam), query.Get("dir"), limit)
 	if err != nil {
 		s.writeRoomError(w, err)
 
 		return
+	}
+
+	if fromParam != "" {
+		// start в ответе - токен, с которого начата пагинация; не подменяем
+		// исходный токен (в том числе Synapse-токен) внутренним s<pos>.
+		result.Start = fromParam
 	}
 
 	// history_visibility: скрытые события не отдаются; дошли до границы при
